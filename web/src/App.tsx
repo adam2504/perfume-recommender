@@ -12,7 +12,7 @@ import { Composer, type Active } from '@/components/Composer'
 import { EngineDetails } from '@/components/EngineDetails'
 import { FeedforwardLine } from '@/components/FeedforwardLine'
 import { Button } from '@/components/ui/button'
-import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { useInterpret } from '@/hooks/useInterpret'
 import { cn } from '@/lib/utils'
 import { EMPTY_ANSWERS } from '@/questionnaire/questions'
@@ -237,6 +237,15 @@ export default function App() {
       refineOpen={refineOpen}
       onToggleRefine={() => setRefineOpen((o) => !o)}
       compact={showResults}
+      onExpand={() => {
+        backToStart()
+        // Back in the full box: cursor at the end of the text, ready to type.
+        window.setTimeout(() => {
+          const ta = document.querySelector<HTMLTextAreaElement>('textarea[aria-label]')
+          ta?.focus()
+          ta?.setSelectionRange(ta.value.length, ta.value.length)
+        }, 0)
+      }}
     />
   )
 
@@ -292,30 +301,27 @@ export default function App() {
               )}
               </AnimatePresence>
               {composer}
-              {interp.chips.length + interp.blanks.length > 0 && (
-                <div className={cn('flex flex-wrap items-baseline gap-x-2 px-2 text-xs text-muted-foreground', showResults && 'justify-end')}>
-                  {/* On results, only the link stays: nothing should compete with the top 3. */}
-                  {!showResults && (
-                    <span>Underlined words are what the engine understood. Hover one to see how it was read and its similarity score.</span>
-                  )}
+              {!showResults && interp.chips.length + interp.blanks.length > 0 && (
+                <div className="flex flex-wrap items-baseline gap-x-2 px-2 text-xs text-muted-foreground">
+                  <span>Underlined words are what the engine understood. Hover one to see how it was read and its similarity score.</span>
                   <Button variant="link" size="xs" className="h-auto px-0 text-xs" aria-expanded={detailsOpen}
                     onClick={() => setDetailsOpen((o) => !o)}>
                     {detailsOpen ? 'Hide engine details' : 'Engine details'}
                   </Button>
                 </div>
               )}
-              <Collapsible open={detailsOpen} onOpenChange={setDetailsOpen}>
+              <Collapsible open={detailsOpen && !showResults} onOpenChange={setDetailsOpen}>
                 <CollapsibleContent>
                   <EngineDetails
                     chips={interp.chips}
                     removed={removed}
-                    blanks={showResults ? interp.blanks.filter((b) => b.span) : interp.blanks}
+                    blanks={interp.blanks}
                     onOpen={(id) => setActive({ id, pinned: true })}
                   />
                 </CollapsibleContent>
               </Collapsible>
               {/* Inside the same group, so the closed panel adds no empty gap. */}
-              <Collapsible open={refineOpen} onOpenChange={setRefineOpen}>
+              <Collapsible open={refineOpen && !showResults} onOpenChange={setRefineOpen}>
                 <CollapsibleContent>
                   <RefinePanel answers={answers} onChange={update} onExport={exportAnswers} />
                 </CollapsibleContent>
@@ -366,6 +372,19 @@ export default function App() {
                       requestSearch()
                     }}
                     onNewSearch={reset}
+                    // "How we read this": the same readings, read-only, after the results (Design).
+                    readingDetails={
+                      <Collapsible open={detailsOpen} onOpenChange={setDetailsOpen} className="flex flex-col gap-2">
+                        <CollapsibleTrigger asChild>
+                          <Button variant="ghost" size="sm" className="self-start text-muted-foreground">
+                            {detailsOpen ? 'Hide how we read this' : 'How we read this'}
+                          </Button>
+                        </CollapsibleTrigger>
+                        <CollapsibleContent>
+                          <EngineDetails chips={interp.chips} removed={removed} blanks={[]} onOpen={null} />
+                        </CollapsibleContent>
+                      </Collapsible>
+                    }
                   />
                 </motion.div>
               )}

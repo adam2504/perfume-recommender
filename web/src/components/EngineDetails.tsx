@@ -12,7 +12,8 @@ interface Props {
   chips: Chip[]
   removed: string[]
   blanks: Blank[]
-  onOpen: (id: string) => void
+  /** null = read-only list (results mode: the words are not on screen to anchor a popover). */
+  onOpen: ((id: string) => void) | null
 }
 
 export function EngineDetails({ chips, removed, blanks, onOpen }: Props) {
@@ -28,7 +29,7 @@ export function EngineDetails({ chips, removed, blanks, onOpen }: Props) {
             {b.label}
             {b.word && <span className="text-muted-foreground"> · from “{b.word}”</span>}
           </span>
-          <Button variant="ghost" size="sm" onClick={() => onOpen(b.id)}>Answer</Button>
+          {onOpen && <Button variant="ghost" size="sm" onClick={() => onOpen(b.id)}>Answer</Button>}
         </li>
       ))}
       {chips.map((c) => {
@@ -43,7 +44,7 @@ export function EngineDetails({ chips, removed, blanks, onOpen }: Props) {
             <span className="w-24 text-right text-xs text-muted-foreground tabular-nums">
               {c.score != null ? `similarity ${c.score.toFixed(2)}` : 'rule'}
             </span>
-            {c.span && (
+            {c.span && onOpen && (
               <Button variant="ghost" size="sm" onClick={() => onOpen(c.id)}>
                 {isRemoved ? 'Add back' : 'Show'}
               </Button>

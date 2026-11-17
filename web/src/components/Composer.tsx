@@ -14,7 +14,7 @@
 //    spans' rectangles to know which word is under it, and open ONE popover anchored there.
 // The engine gives the character range of each word (`span`), see docs/api-contract.md.
 
-import { ArrowUp, Loader2, Plus, SlidersHorizontal } from 'lucide-react'
+import { ArrowUp, Loader2, Pencil, Plus, Search, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { BlankMenu } from '@/components/BlankMenu'
 import { ReadingMenu } from '@/components/ReadingMenu'
@@ -52,7 +52,9 @@ interface Props {
   loading: boolean
   refineOpen: boolean
   onToggleRefine: () => void
+  /** Results mode: the box becomes a slim one-line bar. Clicking it calls onExpand. */
   compact?: boolean
+  onExpand?: () => void
 }
 
 export function Composer(props: Props) {
@@ -151,12 +153,29 @@ export function Composer(props: Props) {
 
   const back = () => textareaRef.current?.focus()
 
+  // After a search the box steps back: a calm one-line bar, so the results lead.
+  // It is a button, not a squeezed textarea (one line + in-text decorations do not truncate well).
+  if (props.compact) {
+    return (
+      <button
+        type="button"
+        onClick={props.onExpand}
+        aria-label={`Edit your search: ${value}`}
+        className="group flex w-full items-center gap-3 rounded-full border bg-card px-5 py-2.5 text-left text-sm transition-colors outline-none hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/40"
+      >
+        <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <span className="flex-1 truncate">{value}</span>
+        <span className="flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs text-muted-foreground group-hover:bg-background">
+          <Pencil className="size-3" aria-hidden />
+          Edit
+        </span>
+      </button>
+    )
+  }
+
   return (
     <div
-      className={cn(
-        'relative rounded-[28px] border bg-card shadow-sm transition-shadow focus-within:ring-[3px] focus-within:ring-ring/30',
-        props.compact && 'rounded-3xl',
-      )}
+      className="relative rounded-[28px] border bg-card shadow-sm transition-shadow focus-within:ring-[3px] focus-within:ring-ring/30"
     >
       <div className="relative" onMouseMove={handleMouseMove} onMouseLeave={scheduleClose}>
         {/* Mirror: the visible text + decorations. Hidden from screen readers (the textarea has the text,
