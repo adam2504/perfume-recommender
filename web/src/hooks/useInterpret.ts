@@ -1,0 +1,52 @@
+// Feedforward hook: asks the engine what it understood, while the user is still typing.
+//
+// Two mechanisms keep it cheap and correct:
+// - Debounce: wait DELAY ms after the last change before calling the engine,
+//   so we send one request per pause, not one per keystroke.
+// - AbortController: when a newer request starts, cancel the older one, so a slow
+//   outdated answer can never overwrite a newer one.
+
+import { useEffect, useState } from 'react'
+import { interpret } from '@/api/client'
+import type { Answers, InterpretResponse } from '@/types'
+
+const DELAY = 350
+const EMPTY: InterpretResponse = { intent: null, chips: [], blanks: [] }
+
+export function useInterpret(answers: Answers) {
+  const [data, setData] = useState<InterpretResponse>(EMPTY)
+  const [pending, setPending] = useState(false)
+
+  // Re-run when the text OR the answers change (a filled blank must disappear).
+  // JSON key = cheap deep comparison for a small object.
+  const key = JSON.stringify(answers)
+
+  useEffect(() => {
+    if (answers.description.trim().length < 3) {
+      setData(EMPTY)
+      return
+    }
+    const ctrl = new AbortController()
+    setPending(true)
+    const timer = setTimeout(() => {
+      interpret({ text: answers.description, answers }, ctrl.signal)
+        .then((res) => {
+          if (!ctrl.signal.aborted) setData(res)
+        })
+        .catch(() => {
+          /* aborted or network error: keep the previous chips */
+        })
+        .finally(() => {
+          if (!ctrl.signal.aborted) setPending(false)
+        })
+    }, DELAY)
+    // Cleanup runs before the next effect: cancels the timer AND the in-flight request.
+    return () => {
+      clearTimeout(timer)
+      ctrl.abort()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+
+  return { ...data, pending }
+}

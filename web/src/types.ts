@@ -1,0 +1,156 @@
+// Shared types for the UI <-> engine contract.
+// Source of truth: docs/api-contract.md. Keep both in sync when one changes.
+
+// ---------- Questionnaire answers (what the UI sends) ----------
+
+/** Everything the user gave us, in one structured object (stored as JSON). */
+export interface Answers {
+  /** Open question: free-text description of the wanted perfume. The core NLP input. */
+  description: string
+  /** Multiple choice: preferred olfactory families (e.g. "woody", "citrus"). */
+  families: string[]
+  /** Checkboxes: feelings the perfume should bring (e.g. "confident", "calm"). */
+  emotions: string[]
+  /** Open question: extra emotional context in the user's own words (optional). */
+  emotionText: string
+  /** Single choice: main occasion. */
+  occasion: string | null
+  /** Multiple choice: seasons of use. */
+  seasons: string[]
+  /** Likert 1 to 5: how strong the perfume should be (1 = skin scent, 5 = very loud). */
+  intensity: number | null
+  /** Likert 1 to 5: how long it should last (1 = a few hours, 5 = all day+). */
+  longevity: number | null
+  /** Max budget in euros. null = no limit or not answered. */
+  budgetMax: number | null
+  /** Guided question: does the user already love a perfume? If yes, which one. */
+  hasReference: boolean | null
+  referencePerfume: string
+  /** Open question: notes to avoid (e.g. "too sweet, vanilla"). */
+  avoid: string
+  /**
+   * Answers to "what kind of X?" questions on vague words of the description.
+   * e.g. { "fresh": "citrus" }. null = the user chose "skip, let the engine decide".
+   */
+  clarifications: Record<string, string | null>
+}
+
+/** Character range [start, end) inside Answers.description. */
+export type Span = [number, number]
+
+// ---------- Feedforward (POST /interpret) ----------
+
+export type ChipType =
+  | 'accord'
+  | 'note'
+  | 'season'
+  | 'budget'
+  | 'avoid'
+  | 'occasion'
+  | 'audience'
+  | 'emotion'
+
+/** Something the engine understood. Shown as a green chip and a dotted underline. */
+export interface Chip {
+  id: string
+  type: ChipType
+  label: string
+  value: string | number
+  /** Cosine similarity for embedding chips, null for rule-based chips. */
+  score: number | null
+  source: 'rule' | 'embedding'
+  /** Where it was found in the description. null when it comes from elsewhere. */
+  span: Span | null
+}
+
+export interface BlankOption {
+  label: string
+  value: string | number | null
+  /** Small grey line under the label, e.g. "lemon, bergamot, grapefruit". */
+  hint?: string
+}
+
+/**
+ * Something the engine needs to rank better ("Leaving Blanks").
+ * - key = 'clarify': a vague word in the text (span + word are set). The answer goes to
+ *   Answers.clarifications[word].
+ * - otherwise: a questionnaire field the user has not filled (span is null).
+ */
+export interface Blank {
+  id: string
+  key: keyof Answers | 'clarify'
+  /** Short label for the amber chip, e.g. "Kind of fresh", "Budget". */
+  label: string
+  question: string
+  options: BlankOption[]
+  span: Span | null
+  word: string | null
+}
+
+/** One alternative reading of the request. Picking it applies `patch` to the answers. */
+export interface IntentAlternative {
+  label: string
+  patch: Partial<Answers>
+}
+
+export interface Intent {
+  /** "a fresh gift scent for her" -> shown as "You want <text>". */
+  text: string
+  /** The main open question, shown after the intent: "what kind of fresh?". */
+  openQuestion: string | null
+  alternatives: IntentAlternative[]
+}
+
+export interface InterpretRequest {
+  text: string
+  /** Sent so the engine does not ask again what the questionnaire already answers. */
+  answers: Answers
+}
+
+export interface InterpretResponse {
+  intent: Intent | null
+  chips: Chip[]
+  blanks: Blank[]
+}
+
+// ---------- Recommendation (POST /recommend) ----------
+
+export interface RecommendRequest {
+  answers: Answers
+  chips: { kept: Chip[]; removed: string[] }
+}
+
+/** Per-category affinity scores in [0, 1]. Drives the bars and the radar chart. */
+export interface ScoreBreakdown {
+  description: number // cosine(user description, perfume description)
+  family: number
+  emotion: number
+  occasion: number
+  season: number
+  intensity: number
+}
+
+export interface Recommendation {
+  id: string
+  name: string
+  brand: string
+  family: string
+  price: number | null
+  /** Final weighted score in [0, 1]. */
+  score: number
+  breakdown: ScoreBreakdown
+  /** Notes / accords that drove the match, shown as highlights. */
+  matched: string[]
+  /** Template-based explanation built from the scores (no LLM required). */
+  explanation: string
+}
+
+export interface RecommendResponse {
+  /** Short summary of the user profile, shown above the results. */
+  profileSummary: string
+  results: Recommendation[] // max 3, sorted by score desc
+  /** Skipped questions that would change the ranking. Same shape as in /interpret. */
+  blanks: Blank[]
+  /** Number of perfumes in the reference set (header: "Top 3 of N perfumes"). */
+  catalogueSize: number
+}
