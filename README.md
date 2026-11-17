@@ -31,8 +31,9 @@ and set `VITE_USE_MOCK=false`.
 Stack: React 19, TypeScript, Vite, Tailwind v4, shadcn/ui (radix), Motion, recharts.
 Interaction model from Bruce Liu's "Beyond Taking Turns" demos (`docs/ui-spec.md`): the engine
 shows what it understood while you type, and asks for missing details inline instead of guessing.
-Each thing is said once, where you act on it: the words in the text box carry the interaction
-(hover = how it was read, change, remove), the "Searching for…" line summarises, results show the outcome.
+Each thing is said once, where you act on it. In the text box: underlined words explain what the
+engine understood (hover = reading + similarity), amber words and "+ budget" tokens ask for what is
+missing. The "Searching for…" line summarises, results show the outcome.
 
 | File | Role |
 |------|------|
@@ -40,7 +41,7 @@ Each thing is said once, where you act on it: the words in the text box carry th
 | `src/hooks/useInterpret.ts` | Debounced + cancellable call to `/interpret` while typing |
 | `src/components/Composer.tsx` | Text box: underlined words, hover/click popover, "+ budget" tokens (mirror div technique) |
 | `src/components/FeedforwardLine.tsx` | Read-only "Searching for …" line |
-| `src/components/ReadingMenu.tsx` | Popover of an understood word: reading, score, change, remove |
+| `src/components/ReadingMenu.tsx` | Hover card of an understood word: reading + score (read-only), remove |
 | `src/components/BlankMenu.tsx` | Popover of an open question ("What kind of fresh?") |
 | `src/components/EngineDetails.tsx` | Same readings as a list: keyboard/touch access, all scores at once |
 | `src/questionnaire/` | Questionnaire data + the Refine panel |
@@ -51,7 +52,7 @@ Each thing is said once, where you act on it: the words in the text box carry th
 
 - [x] Questionnaire: open text, multiple choice, single choice, Likert 1 to 5, guided yes/no, budget
 - [x] Answers saved in the browser and exportable as JSON
-- [x] Feedforward: "Searching for…" line, underlined words with hover popover (score, change, remove)
+- [x] Feedforward: "Searching for…" line, underlined words with a read-only hover card (reading, similarity)
 - [x] Vague words flagged and clarified inline, missing details as blanks
 - [x] Top 3 cards with explanation, matched notes and per-category bars
 - [x] Sharpen panel: filling a blank re-ranks in place

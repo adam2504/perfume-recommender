@@ -5,8 +5,9 @@ We take the two interaction patterns, not the look.
 
 ## Pattern 1: Feedforward on the words themselves
 While the user types, the words the engine understood are underlined inside the text box.
-Hover or click one: a popover shows how it was read ("Season · summer"), the similarity score,
-options to change it, and "Remove this from the search". Removed words are struck through.
+Hover one: a small read-only card shows how it was read ("Season · summer · rule" or
+"Scent family · woody · similarity 0.82") and "Remove from the search" for false positives.
+Removed words are struck through. To change a reading, the user edits the text.
 Above the box, a read-only line summarises the whole reading: "Searching for a fresh scent,
 for summer, under 80 €, no gourmand". No chip row: each thing is said once, where you act on it.
 "Engine details" lists the same readings for keyboard/touch users and for the demo (all scores).

@@ -1,70 +1,47 @@
-// Popover body for a word the engine understood: how it was read, the similarity score,
-// options to change the reading, and "Remove this from the search" / "Add back".
+// Hover card of an understood word (type 1). Read-only: it EXPLAINS how the word was read.
+//   "SEASON · summer · rule"   or   "SCENT FAMILY · woody · similarity 0.82 [bar]"
+// To change a reading, the user edits the text. The only action is "Remove from the search",
+// for false positives the user cannot fix by typing (e.g. "her" in "like her old perfume").
 
-import { Trash2, Undo2 } from 'lucide-react'
+import { Undo2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { PopoverHeader, PopoverTitle } from '@/components/ui/popover'
 import { Progress } from '@/components/ui/progress'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { TYPE_LABEL } from '@/lib/labels'
-import type { BlankOption, Chip } from '@/types'
+import { cn } from '@/lib/utils'
+import type { Chip } from '@/types'
 
 interface Props {
   chip: Chip
   removed: boolean
-  onChange: (chip: Chip, option: BlankOption) => void
   onToggleRemoved: (chip: Chip) => void
 }
 
-export function ReadingMenu({ chip, removed, onChange, onToggleRemoved }: Props) {
+export function ReadingMenu({ chip, removed, onToggleRemoved }: Props) {
   return (
-    <>
-      <PopoverHeader>
+    <div className="flex flex-col gap-2">
+      <p className="flex flex-wrap items-baseline gap-x-1.5 text-sm">
         <span className="text-xs tracking-wide text-muted-foreground uppercase">{TYPE_LABEL[chip.type]}</span>
-        <PopoverTitle className="text-base capitalize">{chip.label}</PopoverTitle>
-      </PopoverHeader>
-
-      <p className="text-xs text-muted-foreground">
-        Read from “{chip.word}”.
-        {chip.score != null && <> Similarity with the text: <span className="tabular-nums text-foreground">{chip.score.toFixed(2)}</span></>}
-        {chip.score == null && ' Found by a rule (keyword or pattern).'}
+        <span aria-hidden className="text-muted-foreground">·</span>
+        <span className={cn('font-medium', removed && 'text-muted-foreground line-through')}>{chip.label}</span>
+        <span aria-hidden className="text-muted-foreground">·</span>
+        {/* "similarity", never "confidence": a cosine score is a closeness, not a probability. */}
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {chip.score != null ? `similarity ${chip.score.toFixed(2)}` : 'rule'}
+        </span>
       </p>
       {chip.score != null && <Progress value={chip.score * 100} aria-label={`Similarity ${chip.score.toFixed(2)}`} />}
-
-      {removed ? (
-        <>
-          <p className="text-sm">Not used in the search.</p>
-          <Button variant="outline" size="sm" className="self-start" onClick={() => onToggleRemoved(chip)}>
-            <Undo2 data-icon="inline-start" />
-            Add back to the search
-          </Button>
-        </>
-      ) : (
-        <>
-          {chip.options.length > 0 && (
-            <ToggleGroup
-              type="single"
-              variant="outline"
-              size="sm"
-              className="flex-wrap"
-              aria-label={`Change ${TYPE_LABEL[chip.type].toLowerCase()}`}
-              value={String(chip.value)}
-              onValueChange={(v) => {
-                const opt = chip.options.find((o) => String(o.value) === v)
-                if (opt) onChange(chip, opt)
-              }}
-            >
-              {chip.options.map((o) => (
-                <ToggleGroupItem key={String(o.value)} value={String(o.value)}>{o.label}</ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          )}
-          <Button variant="link" size="sm" className="self-start px-0 text-destructive" onClick={() => onToggleRemoved(chip)}>
-            <Trash2 data-icon="inline-start" />
-            Remove this from the search
-          </Button>
-        </>
-      )}
-    </>
+      <p className="text-xs text-muted-foreground">
+        Read from “{chip.word}”{chip.score == null && ' by a keyword rule'}. Edit the text to change it.
+      </p>
+      <Button
+        variant="link"
+        size="xs"
+        className={cn('h-auto self-start px-0', !removed && 'text-muted-foreground hover:text-destructive')}
+        onClick={() => onToggleRemoved(chip)}
+      >
+        {removed ? <Undo2 data-icon="inline-start" /> : <X data-icon="inline-start" />}
+        {removed ? 'Add back to the search' : 'Remove from the search'}
+      </Button>
+    </div>
   )
 }

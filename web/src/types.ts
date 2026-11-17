@@ -51,9 +51,10 @@ export type ChipType =
   | 'emotion'
 
 /**
- * Something the engine understood ("a reading").
- * With a span: shown as a dotted underline on that word. Hover/click it to see the reading,
- * change it or remove it. Without a span: only part of the "Searching for…" sentence.
+ * Something the engine understood ("a reading"). Read-only: it EXPLAINS, it does not ask.
+ * With a span: shown as a dotted underline on that word. Hovering it shows the reading and the
+ * score, plus "Remove from the search" for false positives. To change it, the user edits the text.
+ * Without a span: only part of the "Searching for…" sentence.
  */
 export interface Chip {
   id: string
@@ -67,12 +68,6 @@ export interface Chip {
   span: Span | null
   /** The word(s) it was read from, e.g. "citrusy". null without span. */
   word: string | null
-  /**
-   * How to change this reading. Picking an option is applied exactly like answering a blank
-   * with this `key` (see Blank). Empty = can only be removed.
-   */
-  key: keyof Answers | 'clarify' | null
-  options: BlankOption[]
 }
 
 export interface BlankOption {
@@ -83,7 +78,6 @@ export interface BlankOption {
   /**
    * Text to write into the description when this option is picked. The text stays the single
    * source of truth for everything typed or answered inline:
-   * - reading with a span: REPLACES the word ("summer" -> "winter")
    * - vague-word blank: INSERTED before the word ("fresh" -> "aquatic fresh")
    * - missing-field blank: APPENDED to the sentence (", as a gift")
    * Missing = no text change (e.g. "Skip"): the answer goes to `answers` instead.

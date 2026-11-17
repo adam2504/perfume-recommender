@@ -45,7 +45,7 @@ export function EngineDetails({ chips, removed, blanks, onOpen }: Props) {
             </span>
             {c.span && (
               <Button variant="ghost" size="sm" onClick={() => onOpen(c.id)}>
-                {isRemoved ? 'Add back' : 'Edit'}
+                {isRemoved ? 'Add back' : 'Show'}
               </Button>
             )}
           </li>

@@ -5,7 +5,6 @@
 import type {
   Answers,
   Blank,
-  BlankOption,
   Chip,
   InterpretRequest,
   InterpretResponse,
@@ -159,26 +158,7 @@ const FIELD_BLANKS: Record<'budgetMax' | 'occasion' | 'seasons', Omit<Blank, 'id
   },
 }
 
-// Options of an understood word: the text REPLACES the word itself.
-const SEASON_WORD_OPTIONS = SEASONS.map((s) => ({ label: s, value: s, text: s }))
-const OCCASION_WORD_OPTIONS = [
-  { label: 'daily / work', value: 'daily / work', text: 'work' },
-  { label: 'evening / date', value: 'evening / date', text: 'evening' },
-  { label: 'gift', value: 'gift', text: 'gift' },
-  { label: 'sport / casual', value: 'sport / casual', text: 'sport' },
-]
-const BUDGET_WORD_OPTIONS: BlankOption[] = [
-  ...[50, 80, 120].map((v) => ({ label: `≤ ${v} €`, value: v, text: `under ${v}€` })),
-  { label: 'No limit', value: null, text: 'no budget limit' },
-]
-
 // ---------- POST /interpret ----------
-
-const FAMILY_TEXT: Record<string, string> = {
-  citrus: 'citrusy', floral: 'floral', woody: 'woody', amber: 'amber', aquatic: 'aquatic',
-  gourmand: 'sweet', green: 'green', musky: 'musky',
-}
-const FAMILY_OPTIONS = Object.entries(FAMILY_TEXT).map(([f, text]) => ({ label: f, value: f, text }))
 
 export async function mockInterpret({ text, answers, removed }: InterpretRequest): Promise<InterpretResponse> {
   await sleep(120) // simulate network latency so loading states are visible
@@ -194,7 +174,7 @@ export async function mockInterpret({ text, answers, removed }: InterpretRequest
     negRanges.push(span)
     const target = ACCORD_WORDS[m[1].toLowerCase()] ?? m[1].toLowerCase()
     chips.push({ id: `avoid:${target}`, type: 'avoid', label: `No ${target}`, value: target, score: null,
-      source: 'rule', span, word: word(span), key: null, options: [] })
+      source: 'rule', span, word: word(span) })
   }
 
   // 2. Vague words -> a blank, unless the user already clarified (or skipped) them.
@@ -207,7 +187,7 @@ export async function mockInterpret({ text, answers, removed }: InterpretRequest
     if (key in answers.clarifications) {
       const v = answers.clarifications[key]
       if (v) chips.push({ id: `clarify:${key}`, type: 'accord', label: v, value: v, score: 0.9,
-        source: 'embedding', span, word: word(span), key: 'clarify', options: VAGUE_WORDS[key].options })
+        source: 'embedding', span, word: word(span) })
       continue
     }
     blanks.push({ id: `clarify:${key}`, key: 'clarify', label: `Kind of ${key}`, word: key, span, ...VAGUE_WORDS[key] })
@@ -222,37 +202,37 @@ export async function mockInterpret({ text, answers, removed }: InterpretRequest
     const v = chosen ?? auto
     chips.push({ id: `accord:${w}`, type: 'accord', label: v, value: v,
       score: chosen ? 1 : Math.round((0.62 + (auto.length % 5) * 0.06) * 100) / 100,
-      source: 'embedding', span, word: word(span), key: 'clarify', options: FAMILY_OPTIONS })
+      source: 'embedding', span, word: word(span) })
   }
 
   // 4. Rule readings. An answer given explicitly (questionnaire, blank, popover) beats the text.
   for (const { word: w, span } of findWords(text, Object.keys(OCCASION_WORDS))) {
     const v = answers.occasion ?? OCCASION_WORDS[w]
     chips.push({ id: `occasion:${w}`, type: 'occasion', label: v, value: v, score: null, source: 'rule',
-      span, word: word(span), key: 'occasion', options: OCCASION_WORD_OPTIONS })
+      span, word: word(span) })
   }
   for (const { word: w, span } of findWords(text, Object.keys(AUDIENCE_WORDS))) {
     const v = AUDIENCE_WORDS[w]
     chips.push({ id: `audience:${w}`, type: 'audience', label: v, value: v, score: null, source: 'rule',
-      span, word: word(span), key: null, options: [] })
+      span, word: word(span) })
   }
   for (const { word: w, span } of findWords(text, SEASONS)) {
     const v = answers.seasons[0] ?? w
     chips.push({ id: `season:${w}`, type: 'season', label: v, value: v, score: null, source: 'rule',
-      span, word: word(span), key: 'seasons', options: SEASON_WORD_OPTIONS })
+      span, word: word(span) })
   }
   const noLimit = /no budget limit|any budget|sans limite/i.exec(text)
   if (noLimit) {
     const span: Span = [noLimit.index, noLimit.index + noLimit[0].length]
     chips.push({ id: 'budget', type: 'budget', label: 'No limit', value: 'none', score: null, source: 'rule',
-      span, word: word(span), key: 'budgetMax', options: BUDGET_WORD_OPTIONS })
+      span, word: word(span) })
   }
   const budget = noLimit ? null : /(?:under|below|moins de|max|up to)\s*(\d{2,4})\s*(?:€|eur|euros)?|(\d{2,4})\s*(?:€|eur|euros)/i.exec(text)
   if (budget) {
     const v = answers.budgetMax ?? Number(budget[1] ?? budget[2])
     const span: Span = [budget.index, budget.index + budget[0].length]
     chips.push({ id: 'budget', type: 'budget', label: `≤ ${v} €`, value: v, score: null, source: 'rule',
-      span, word: word(span), key: 'budgetMax', options: BUDGET_WORD_OPTIONS })
+      span, word: word(span) })
   }
 
   const kept = chips.filter((c) => !removed.includes(c.id))

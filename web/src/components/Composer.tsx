@@ -1,5 +1,8 @@
-// The big pill-shaped text box. All the interaction with the engine's reading lives on the
-// words themselves: hover or click a word to see how it was read, change it or remove it.
+// The big pill-shaped text box. The engine's reading lives on the words themselves, in 3 styles:
+//   1. understood word  : dotted underline, hover = how it was read + score (read-only)
+//   2. vague word       : amber + "?", click = "What kind of fresh?" (answer is written in the text)
+//   3. missing field    : ghost "+ budget" token after the text, click = a short question
+// Only 2 and 3 ask something, so only they get the pointer cursor.
 //
 // How it works (a <textarea> cannot style or listen to single words):
 // 1. A "mirror" <div> renders the same text, with each recognised word wrapped in a <span>
@@ -11,8 +14,8 @@
 //    spans' rectangles to know which word is under it, and open ONE popover anchored there.
 // The engine gives the character range of each word (`span`), see docs/api-contract.md.
 
-import { ArrowUp, Loader2, SlidersHorizontal } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { ArrowUp, Loader2, Plus, SlidersHorizontal } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { BlankMenu } from '@/components/BlankMenu'
 import { ReadingMenu } from '@/components/ReadingMenu'
 import { Badge } from '@/components/ui/badge'
@@ -28,6 +31,10 @@ export type Active = { id: string; pinned: boolean } | null
 const TEXT = 'w-full px-5 pt-4 pb-2 font-sans text-base leading-7 whitespace-pre-wrap break-words'
 const OPEN_DELAY = 120
 const CLOSE_DELAY = 220
+// Design rules, so the box never looks like a form:
+const MAX_AMBER = 2 // vague words flagged at the same time
+const MAX_TOKENS = 3 // "+ field" tokens at the same time
+const TOKEN_PAUSE = 1000 // tokens only appear after a typing pause
 
 interface Props {
   value: string
@@ -39,7 +46,7 @@ interface Props {
   showTokens: boolean
   active: Active
   setActive: (a: Active) => void
-  onPick: (target: Pick<Blank, 'key' | 'word' | 'span'>, option: BlankOption | null, mode?: 'replace') => void
+  onPick: (target: Pick<Blank, 'key' | 'word' | 'span'>, option: BlankOption | null) => void
   onToggleRemoved: (chip: Chip) => void
   onSubmit: () => void
   loading: boolean
@@ -57,8 +64,17 @@ export function Composer(props: Props) {
 
   // Only decorate ranges that still match the text (it may have changed since the engine answered).
   const wordChips = chips.filter((c) => c.span && sameWord(value, c.span, c.word))
-  const wordBlanks = blanks.filter((b) => b.span && sameWord(value, b.span, b.word))
-  const tokens = props.showTokens ? blanks.filter((b) => !b.span) : []
+  const wordBlanks = blanks.filter((b) => b.span && sameWord(value, b.span, b.word)).slice(0, MAX_AMBER)
+
+  // "+ field" tokens wait for a typing pause, then show (max 3).
+  // `settled` = the text as it was after the last pause. While typing, value !== settled.
+  const [settled, setSettled] = useState(value)
+  useEffect(() => {
+    const t = window.setTimeout(() => setSettled(value), TOKEN_PAUSE)
+    return () => window.clearTimeout(t)
+  }, [value])
+  const paused = settled === value
+  const tokens = props.showTokens && paused ? blanks.filter((b) => !b.span).slice(0, MAX_TOKENS) : []
   const openCount = wordBlanks.length + tokens.length
 
   // ---------- hover / click logic ----------
@@ -99,7 +115,8 @@ export function Composer(props: Props) {
 
   function handleMouseMove(e: React.MouseEvent) {
     const id = hitTest(e.clientX, e.clientY)
-    if (textareaRef.current) textareaRef.current.style.cursor = id?.startsWith('field:') ? 'pointer' : ''
+    // Pointer only on what asks something (amber words, tokens). Understood words keep the text cursor.
+    if (textareaRef.current) textareaRef.current.style.cursor = isAsk(id) ? 'pointer' : ''
     if (!id) return scheduleClose()
     window.clearTimeout(closeTimer.current)
     if (latest.current?.pinned || latest.current?.id === id) return
@@ -147,15 +164,17 @@ export function Composer(props: Props) {
         <div ref={mirrorRef} aria-hidden className={cn(TEXT, 'pointer-events-none min-h-14 text-foreground')}>
           {renderMirror(value, wordChips, wordBlanks, removed, active?.id ?? null)}
           {tokens.map((b) => (
+            // Type 3, "ghost" style: dashed outline + "+" icon, no fill (Design).
             <span
               key={b.id}
               data-id={b.id}
               className={cn(
-                'ml-1.5 inline-block rounded-full border border-dashed border-warning-foreground/50 bg-warning px-2 py-0.5 align-[1px] text-xs leading-none text-warning-foreground',
-                active?.id === b.id && 'ring-2 ring-warning-foreground/30',
+                'ml-1.5 inline-flex items-center gap-0.5 rounded-full border border-dashed border-muted-foreground/50 px-2 py-0.5 align-[1px] text-xs leading-none text-muted-foreground',
+                active?.id === b.id && 'border-foreground/60 text-foreground',
               )}
             >
-              + {b.label.toLowerCase()}
+              <Plus className="size-3" aria-hidden />
+              {b.label.toLowerCase()}
             </span>
           ))}
           {/* Zero-width space keeps the last empty line when the text ends with a newline. */}
@@ -219,6 +238,7 @@ export function Composer(props: Props) {
         <PopoverContent
           align="start"
           sideOffset={8}
+          className={activeChip ? 'w-64' : undefined}
           // Hover must not steal the focus while the user types. Click/keyboard may.
           onOpenAutoFocus={(e) => !active?.pinned && e.preventDefault()}
           onCloseAutoFocus={(e) => {
@@ -232,11 +252,6 @@ export function Composer(props: Props) {
             <ReadingMenu
               chip={activeChip}
               removed={removed.includes(activeChip.id)}
-              onChange={(chip, opt) => {
-                // Changing an understood word rewrites that word in the text.
-                onPick(chip as Pick<Blank, 'key' | 'word' | 'span'>, opt, 'replace')
-                setActive(null)
-              }}
               onToggleRemoved={(chip) => {
                 props.onToggleRemoved(chip)
                 setActive(null)
@@ -257,6 +272,9 @@ export function Composer(props: Props) {
     </div>
   )
 }
+
+/** Ids of things that ask the user something: vague words and missing-field tokens. */
+const isAsk = (id: string | null) => !!id && (id.startsWith('clarify:') || id.startsWith('field:'))
 
 /** True when the text at `span` is still the word the engine read (case-insensitive). */
 function sameWord(text: string, span: [number, number], word: string | null) {

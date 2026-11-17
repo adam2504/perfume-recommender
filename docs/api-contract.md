@@ -1,4 +1,4 @@
-# API contract: UI <-> engine (v3.1)
+# API contract: UI <-> engine (v3.2)
 
 The TypeScript mirror is `web/src/types.ts`, and a working fake is `web/src/api/mock.ts`.
 Change all three together. Scores are floats in [0, 1]. A `span` is a character range
@@ -30,10 +30,9 @@ Response
   "openQuestion": "what kind of fresh?",
   "chips": [
     { "id": "season:summer", "type": "season", "label": "summer", "value": "summer",
-      "score": null, "source": "rule", "span": [20, 26], "word": "summer",
-      "key": "seasons", "options": [ { "label": "spring", "value": "spring" }, { "label": "summer", "value": "summer" } ] },
+      "score": null, "source": "rule", "span": [20, 26], "word": "summer" },
     { "id": "avoid:gourmand", "type": "avoid", "label": "No gourmand", "value": "gourmand",
-      "score": null, "source": "rule", "span": [28, 41], "word": "not too sweet", "key": null, "options": [] }
+      "score": null, "source": "rule", "span": [28, 41], "word": "not too sweet" }
   ],
   "blanks": [
     { "id": "clarify:fresh", "key": "clarify", "label": "Kind of fresh", "word": "fresh", "span": [10, 15],
@@ -46,11 +45,12 @@ Response
 ```
 - `reading`: built from a template, no LLM. The UI shows it as "Searching for <reading>".
   `/recommend` returns the same sentence as `profileSummary` ("Searched for: <reading>."), so both match.
-- `chips[]` (readings): each one with a `span` is drawn as an underlined word. Hover/click shows
-  `label`, `score`, `options`. Without `span` it only counts in `reading`.
-  - `score`: cosine similarity between the text and the accord/note embedding. `null` for rule readings.
-  - `key` + `options`: how to change the reading. Picking an option is applied exactly like
-    answering a blank with this `key`. `key: null` / no options = it can only be removed.
+- `chips[]` (readings): **read-only**, they explain, they do not ask. Each one with a `span` is
+  drawn as an underlined word, hover shows `type · label · score`. The only action is "Remove from
+  the search" (false positives). To change a reading, the user edits the text. Without `span` it only
+  counts in `reading`.
+  - `score`: cosine similarity between the text and the accord/note embedding. `null` for rule readings
+    (season, budget, occasion, avoid). Call it "similarity", never "confidence".
   - `type`: accord | note | season | budget | avoid | occasion | audience | emotion
 - `blanks` with `key: "clarify"`: a vague word the engine cannot rank on alone ("fresh", "warm").
   Drawn amber with "?". The answer is stored in `answers.clarifications[word]`.
@@ -58,14 +58,23 @@ Response
   ranking. Drawn as a "+ occasion" token at the end of the text.
 - `openQuestion`: the first vague-word question, shown after the reading.
 
-### Options carry the words to write: the text is the source of truth
+### The 3 kinds of things drawn in the text box
 
-Every option (of a reading or a blank) has an optional `text`. When the user picks it, the UI
+| Seen as | Contract | Role | Interaction |
+|---|---|---|---|
+| Dotted underline ("woody") | `chips` with `span` | Explain what was understood | Hover: reading + score, "Remove" |
+| Amber word with "?" ("fresh") | `blanks`, `key: "clarify"`, with `span` | Ask: vague word | Click: "What kind of fresh?" |
+| Ghost "+ budget" token after the text | `blanks` without `span` | Ask: missing context | Click: short question |
+
+UI limits: at most 2 amber words and 3 tokens at a time, tokens only after a 1 s typing pause.
+
+### Blank options carry the words to write: the text is the source of truth
+
+Every blank option has an optional `text`. When the user picks it, the UI
 edits the description, then calls `/interpret` again on the new text:
 
 | Where the option is picked | Edit | Example |
 |---|---|---|
-| Popover of an understood word | **replace** the word | "for summer" -> "for winter" |
 | Vague-word blank ("What kind of fresh?") | **insert** before the word | "fresh" -> "aquatic fresh" |
 | Missing-field blank ("+ occasion", Sharpen panel) | **append** to the sentence | "..., as a gift" |
 

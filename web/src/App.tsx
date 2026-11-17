@@ -47,21 +47,18 @@ export default function App() {
 
   // 3. Answer a blank OR change a reading. The TEXT is the source of truth for anything answered
   //    inline, so a new sentence never inherits answers from an old one:
-  //    - 'replace': change an understood word        "summer"        -> "winter"
   //    - 'insert' : answer a vague word              "fresh"         -> "aquatic fresh"
   //    - 'append' : answer a missing field           "…not too sweet" -> "…not too sweet, as a gift"
   //    Options without `text` (e.g. "Skip") are stored in `answers` like before.
   type Target = Pick<Blank, 'key' | 'word' | 'span'>
-  function pick(target: Target, option: BlankOption | null, mode?: 'replace') {
+  function pick(target: Target, option: BlankOption | null) {
     if (option?.text != null) {
       const insert = option.text
       setAnswers((prev) => {
         const t = prev.description
-        const [s, e] = target.span ?? [t.length, t.length]
+        const [s] = target.span ?? [t.length]
         let description: string
-        if (mode === 'replace' && target.span) {
-          description = t.slice(0, s) + insert + t.slice(e)
-        } else if (target.span) {
+        if (target.span) {
           description = t.slice(0, s) + insert + ' ' + t.slice(s)
         } else {
           const base = t.trimEnd().replace(/[.!]+$/, '')
@@ -232,7 +229,7 @@ export default function App() {
               {composer}
               {interp.chips.length + interp.blanks.length > 0 && (
                 <div className="flex flex-wrap items-baseline gap-x-2 px-2 text-xs text-muted-foreground">
-                  <span>Underlined words are what the engine understood. Hover one to see how it was read, change it or remove it.</span>
+                  <span>Underlined words are what the engine understood. Hover one to see how it was read and its similarity score.</span>
                   <Button variant="link" size="xs" className="h-auto px-0 text-xs" aria-expanded={detailsOpen}
                     onClick={() => setDetailsOpen((o) => !o)}>
                     {detailsOpen ? 'Hide engine details' : 'Engine details'}
