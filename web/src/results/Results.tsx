@@ -3,7 +3,8 @@
 // ranked recommendations and a visualisation.
 
 import { RotateCcw } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
+import { animate, AnimatePresence, motion, useMotionValue, useReducedMotion, useTransform } from 'motion/react'
+import { useEffect, useState } from 'react'
 import { PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart } from 'recharts'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -26,6 +27,11 @@ const LABELS: Record<keyof ScoreBreakdown, string> = {
 const KEYS = Object.keys(LABELS) as (keyof ScoreBreakdown)[]
 const pct = (x: number) => Math.round(x * 100)
 
+// Reveal choreography (Design): header, then cards 80 ms apart, then Sharpen + radar.
+const EASE = [0.22, 1, 0.36, 1] as const
+const CARD_DELAY = (i: number) => 0.1 + i * 0.08
+const AFTER_CARDS = CARD_DELAY(3) + 0.15
+
 interface Props {
   data: RecommendResponse | null
   loading: boolean
@@ -36,62 +42,117 @@ interface Props {
 }
 
 export function Results({ data, loading, blanks, onPick, onNewSearch }: Props) {
-  // First load: placeholders with the final layout, so nothing jumps.
+  // Searching: skeleton cards with the final size, coming in one after the other.
   if (!data) {
     return (
-      <div className="grid gap-4 md:grid-cols-3" aria-busy>
-        {[0, 1, 2].map((i) => <Skeleton key={i} className="h-72 rounded-xl" />)}
-      </div>
+      <section aria-busy className="flex flex-col gap-6">
+        <div className="flex flex-col gap-1 px-2">
+          <h2 className="animate-pulse text-2xl font-semibold tracking-tight text-muted-foreground">Finding your top 3…</h2>
+          <p className="text-sm text-muted-foreground">Comparing your description with every perfume.</p>
+        </div>
+        <div className="grid gap-4 md:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <motion.div key={i} initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0, transition: { duration: 0.3, ease: EASE, delay: 0.15 + i * 0.06 } }}>
+              <Skeleton className="h-[340px] rounded-xl" />
+            </motion.div>
+          ))}
+        </div>
+      </section>
     )
   }
 
   return (
     // While re-ranking, keep the old cards visible but dimmed (no flash of empty content).
     <section aria-busy={loading} className={cn('flex flex-col gap-6 transition-opacity', loading && 'opacity-60')}>
-      <div className="flex flex-wrap items-center gap-3 px-2">
-        <p className="text-sm text-muted-foreground">{data.profileSummary}</p>
+      {/* The results are the point of the page: a real heading, the summary under it. */}
+      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0, transition: { duration: 0.35, ease: EASE } }}
+        className="flex flex-wrap items-end gap-3 px-2">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-2xl font-semibold tracking-tight">Your top 3</h2>
+          <p className="text-sm text-muted-foreground">{data.profileSummary}</p>
+        </div>
         <Button variant="outline" size="sm" className="ml-auto rounded-full" onClick={onNewSearch}>
           <RotateCcw data-icon="inline-start" />
           New search
         </Button>
-      </div>
+      </motion.div>
 
       {data.results.length === 0 ? (
-        <p className="px-2">No perfume matches these constraints. Try a higher budget or remove a chip.</p>
+        <p className="px-2">No perfume matches these constraints. Try a higher budget or remove a word.</p>
       ) : (
         <ol className="grid gap-4 md:grid-cols-3">
-          <AnimatePresence initial={false}>
+          {/* initial must stay true: these cards replace the skeletons and need their entrance. */}
+          <AnimatePresence>
             {data.results.map((r, i) => (
-              // layout: when the ranking changes, cards slide to their new place.
-              // Cards come in one after the other (60 ms apart), then slide when the ranking changes.
-              <motion.li key={r.id} layout initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0, transition: { duration: 0.35, ease: [0.22, 1, 0.36, 1], delay: 0.15 + i * 0.06 } }}
+              // Cards come in one after the other, then slide to their new place when the ranking changes.
+              <motion.li key={r.id} layout
+                initial={{ opacity: 0, y: 16, filter: 'blur(2px)' }}
+                animate={{ opacity: 1, y: 0, filter: 'blur(0px)', transition: { duration: 0.4, ease: EASE, delay: CARD_DELAY(i) } }}
                 exit={{ opacity: 0 }}>
-                <ResultCard r={r} rank={i + 1} />
+                <ResultCard r={r} rank={i + 1} delay={CARD_DELAY(i)} />
               </motion.li>
             ))}
           </AnimatePresence>
         </ol>
       )}
 
-      {blanks.length > 0 && <SharpenPanel blanks={blanks} onPick={onPick} />}
-
-      {data.results.length > 0 && <RadarCard results={data.results} />}
+      <motion.div initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0, transition: { duration: 0.4, ease: EASE, delay: AFTER_CARDS } }}
+        className="flex flex-col gap-6">
+        {blanks.length > 0 && <SharpenPanel blanks={blanks} onPick={onPick} />}
+        {data.results.length > 0 && <RadarCard results={data.results} />}
+      </motion.div>
     </section>
   )
 }
 
-function ResultCard({ r, rank }: { r: Recommendation; rank: number }) {
+/** A number that counts up to its value (and between values when the ranking changes). */
+function CountUp({ value, delay }: { value: number; delay: number }) {
+  const reduce = useReducedMotion()
+  const mv = useMotionValue(reduce ? value : 0)
+  const text = useTransform(mv, (v) => Math.round(v))
+  useEffect(() => {
+    const controls = animate(mv, value, { duration: reduce ? 0 : 0.8, ease: EASE, delay })
+    return () => controls.stop()
+  }, [mv, value, delay, reduce])
+  return <motion.span>{text}</motion.span>
+}
+
+/** Progress bar that grows from 0 to its value once its card is in. */
+function GrowingBar({ value, delay, label }: { value: number; delay: number; label: string }) {
+  const [shown, setShown] = useState(0)
+  useEffect(() => {
+    const t = window.setTimeout(() => setShown(value), delay * 1000 + 150)
+    return () => window.clearTimeout(t)
+  }, [value, delay])
   return (
-    <Card className="h-full">
+    <Progress
+      value={shown}
+      aria-label={label}
+      className="[&_[data-slot=progress-indicator]]:duration-700 [&_[data-slot=progress-indicator]]:ease-out"
+    />
+  )
+}
+
+function ResultCard({ r, rank, delay }: { r: Recommendation; rank: number; delay: number }) {
+  const best = rank === 1
+  return (
+    // The best match stands out: stronger border and shadow, plus a label.
+    <Card className={cn('h-full', best && 'shadow-md ring-2 ring-primary/15')}>
       <CardHeader>
-        <span className="text-xs text-muted-foreground">#{rank}</span>
+        <span className="flex items-center gap-2 text-xs text-muted-foreground">
+          #{rank}
+          {best && <Badge>Best match</Badge>}
+        </span>
         <CardTitle className="text-lg">{r.name}</CardTitle>
         <CardDescription>
           {r.brand}
           {r.price != null && ` · ${r.price} €`}
         </CardDescription>
-        <CardAction className="text-2xl font-semibold tabular-nums">{pct(r.score)}%</CardAction>
+        <CardAction className={cn('font-semibold tabular-nums', best ? 'text-3xl' : 'text-2xl')}>
+          <CountUp value={pct(r.score)} delay={delay + 0.1} />%
+        </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {r.matched.length > 0 && (
@@ -107,7 +168,7 @@ function ResultCard({ r, rank }: { r: Recommendation; rank: number }) {
           {KEYS.map((k) => (
             <div key={k} className="grid grid-cols-[5.5rem_1fr_2.25rem] items-center gap-2 text-xs">
               <dt className="text-muted-foreground">{LABELS[k]}</dt>
-              <dd><Progress value={pct(r.breakdown[k])} aria-label={`${LABELS[k]} ${r.breakdown[k].toFixed(2)}`} /></dd>
+              <dd><GrowingBar value={pct(r.breakdown[k])} delay={delay} label={`${LABELS[k]} ${r.breakdown[k].toFixed(2)}`} /></dd>
               <dd className="text-right tabular-nums">{r.breakdown[k].toFixed(2)}</dd>
             </div>
           ))}

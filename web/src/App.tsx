@@ -144,11 +144,17 @@ export default function App() {
     lastRun.current = searchId
     const ctrl = new AbortController()
     const key = requestKey
+    // A fresh search (no results on screen) keeps the skeletons at least 600 ms, so a fast
+    // engine does not flash them. Re-ranks (Sharpen) skip the wait.
+    const minWait = result == null ? 600 : 0
     const run = async () => {
       setLoading(true)
       setError(null)
       try {
-        const res = await recommend({ answers, chips: { kept, removed } }, ctrl.signal)
+        const [res] = await Promise.all([
+          recommend({ answers, chips: { kept, removed } }, ctrl.signal),
+          new Promise((r) => setTimeout(r, minWait)),
+        ])
         if (!ctrl.signal.aborted) {
           setResult(res)
           setSearchedKey(key)
@@ -189,7 +195,7 @@ export default function App() {
     setResult(null)
     setSearchedKey(null)
     setError(null)
-    window.scrollTo({ top: 0 })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
     // Focus the empty box once it is rendered again.
     window.setTimeout(() => document.querySelector<HTMLTextAreaElement>('textarea[aria-label]')?.focus(), 0)
   }
@@ -203,7 +209,7 @@ export default function App() {
     setSearchedKey(null)
     setError(null)
     setActive(null)
-    window.scrollTo({ top: 0 })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   const hasText = answers.description.trim().length >= 12
@@ -287,8 +293,11 @@ export default function App() {
               </AnimatePresence>
               {composer}
               {interp.chips.length + interp.blanks.length > 0 && (
-                <div className="flex flex-wrap items-baseline gap-x-2 px-2 text-xs text-muted-foreground">
-                  <span>Underlined words are what the engine understood. Hover one to see how it was read and its similarity score.</span>
+                <div className={cn('flex flex-wrap items-baseline gap-x-2 px-2 text-xs text-muted-foreground', showResults && 'justify-end')}>
+                  {/* On results, only the link stays: nothing should compete with the top 3. */}
+                  {!showResults && (
+                    <span>Underlined words are what the engine understood. Hover one to see how it was read and its similarity score.</span>
+                  )}
                   <Button variant="link" size="xs" className="h-auto px-0 text-xs" aria-expanded={detailsOpen}
                     onClick={() => setDetailsOpen((o) => !o)}>
                     {detailsOpen ? 'Hide engine details' : 'Engine details'}
