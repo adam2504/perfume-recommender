@@ -3,9 +3,9 @@
 // The real engine (embeddings + cosine similarity) replaces this behind the same contract.
 
 import type {
+  Answers,
   Blank,
   Chip,
-  Intent,
   InterpretRequest,
   InterpretResponse,
   Recommendation,
@@ -109,7 +109,7 @@ const OCCASION_WORDS: Record<string, string> = {
   evening: 'evening / date', date: 'evening / date', night: 'evening / date', soirée: 'evening / date',
   gift: 'gift', cadeau: 'gift', sport: 'sport / casual', gym: 'sport / casual',
 }
-/** Occasion value -> natural phrase for the intent sentence. */
+/** Occasion value -> natural phrase for the reading sentence. */
 const OCCASION_PHRASE: Record<string, string> = {
   'daily / work': 'for every day', 'evening / date': 'for the evening', 'sport / casual': 'for sport',
 }
@@ -155,79 +155,79 @@ const FIELD_BLANKS: Record<'budgetMax' | 'occasion' | 'seasons', Omit<Blank, 'id
 
 // ---------- POST /interpret ----------
 
-export async function mockInterpret({ text, answers }: InterpretRequest): Promise<InterpretResponse> {
+const FAMILY_OPTIONS = ['citrus', 'floral', 'woody', 'amber', 'aquatic', 'gourmand', 'green', 'musky']
+  .map((f) => ({ label: f, value: f }))
+
+export async function mockInterpret({ text, answers, removed }: InterpretRequest): Promise<InterpretResponse> {
   await sleep(120) // simulate network latency so loading states are visible
   const chips: Chip[] = []
   const blanks: Blank[] = []
+  const word = (span: Span) => text.slice(span[0], span[1])
 
-  // 1. Negations first: "not too sweet" -> avoid chip. Words inside are not read as wishes.
+  // 1. Negations first: "not too sweet" -> avoid reading. Words inside are not read as wishes.
   const negRanges: Span[] = []
   for (const m of text.matchAll(NEGATIONS)) {
     const span: Span = [m.index, m.index + m[0].length]
     negRanges.push(span)
     const target = ACCORD_WORDS[m[1].toLowerCase()] ?? m[1].toLowerCase()
-    chips.push({ id: `avoid:${target}`, type: 'avoid', label: `No ${target}`, value: target,
-      score: null, source: 'rule', span })
+    chips.push({ id: `avoid:${target}`, type: 'avoid', label: `No ${target}`, value: target, score: null,
+      source: 'rule', span, word: word(span), key: null, options: [] })
   }
 
   // 2. Vague words -> a blank, unless the user already clarified (or skipped) them.
-  for (const { word, span } of findWords(text, Object.keys(VAGUE_WORDS))) {
+  for (const { word: w, span } of findWords(text, Object.keys(VAGUE_WORDS))) {
     if (inside(span, negRanges)) continue
-    const key = word.toLowerCase()
+    const key = w.toLowerCase()
     if (key in answers.clarifications) {
       const v = answers.clarifications[key]
-      if (v) chips.push({ id: `clarify:${key}`, type: 'accord', label: `${key}: ${v}`, value: v,
-        score: 0.9, source: 'embedding', span })
+      if (v) chips.push({ id: `clarify:${key}`, type: 'accord', label: v, value: v, score: 0.9,
+        source: 'embedding', span, word: word(span), key: 'clarify', options: VAGUE_WORDS[key].options })
       continue
     }
-    blanks.push({ id: `clarify:${key}`, key: 'clarify', label: `Kind of ${key}`, word: key, span,
-      ...VAGUE_WORDS[key] })
+    blanks.push({ id: `clarify:${key}`, key: 'clarify', label: `Kind of ${key}`, word: key, span, ...VAGUE_WORDS[key] })
   }
 
-  // 3. Accord words -> "embedding" chips (fake cosine score, deterministic).
-  const seen = new Set(chips.map((c) => c.id))
-  for (const { word, span } of findWords(text, Object.keys(ACCORD_WORDS))) {
-    const accord = ACCORD_WORDS[word]
-    if (inside(span, negRanges) || seen.has(`accord:${accord}`)) continue
-    seen.add(`accord:${accord}`)
-    chips.push({ id: `accord:${accord}`, type: 'accord', label: accord, value: accord,
-      score: Math.round((0.62 + (accord.length % 5) * 0.06) * 100) / 100, source: 'embedding', span })
+  // 3. Accord words -> "embedding" readings (fake cosine score, deterministic).
+  //    A family the user picked for this word (clarifications) replaces the automatic one.
+  for (const { word: w, span } of findWords(text, Object.keys(ACCORD_WORDS))) {
+    if (inside(span, negRanges)) continue
+    const auto = ACCORD_WORDS[w]
+    const chosen = answers.clarifications[w]
+    const v = chosen ?? auto
+    chips.push({ id: `accord:${w}`, type: 'accord', label: v, value: v,
+      score: chosen ? 1 : Math.round((0.62 + (auto.length % 5) * 0.06) * 100) / 100,
+      source: 'embedding', span, word: word(span), key: 'clarify', options: FAMILY_OPTIONS })
   }
 
-  // 4. Rule chips: occasion, audience, season, budget.
-  // An occasion chosen explicitly (questionnaire or "Did you mean…") beats the one read in the text.
-  if (answers.occasion) {
-    seen.add('occasion:*')
-    chips.push({ id: `occasion:${answers.occasion}`, type: 'occasion', label: `Occasion: ${answers.occasion}`,
-      value: answers.occasion, score: null, source: 'rule', span: null })
+  // 4. Rule readings. An answer given explicitly (questionnaire, blank, popover) beats the text.
+  for (const { word: w, span } of findWords(text, Object.keys(OCCASION_WORDS))) {
+    const v = answers.occasion ?? OCCASION_WORDS[w]
+    chips.push({ id: `occasion:${w}`, type: 'occasion', label: v, value: v, score: null, source: 'rule',
+      span, word: word(span), key: 'occasion', options: FIELD_BLANKS.occasion.options })
   }
-  for (const { word, span } of findWords(text, Object.keys(OCCASION_WORDS))) {
-    const v = OCCASION_WORDS[word]
-    if (!seen.has('occasion:*') && !seen.has(`occasion:${v}`)) {
-      seen.add(`occasion:${v}`)
-      chips.push({ id: `occasion:${v}`, type: 'occasion', label: `Occasion: ${v}`, value: v, score: null, source: 'rule', span })
-    }
+  for (const { word: w, span } of findWords(text, Object.keys(AUDIENCE_WORDS))) {
+    const v = AUDIENCE_WORDS[w]
+    chips.push({ id: `audience:${w}`, type: 'audience', label: v, value: v, score: null, source: 'rule',
+      span, word: word(span), key: null, options: [] })
   }
-  for (const { word, span } of findWords(text, Object.keys(AUDIENCE_WORDS))) {
-    const v = AUDIENCE_WORDS[word]
-    if (!seen.has(`audience:${v}`)) {
-      seen.add(`audience:${v}`)
-      chips.push({ id: `audience:${v}`, type: 'audience', label: v, value: v, score: null, source: 'rule', span })
-    }
-  }
-  for (const { word, span } of findWords(text, SEASONS)) {
-    chips.push({ id: `season:${word}`, type: 'season', label: word, value: word, score: null, source: 'rule', span })
+  for (const { word: w, span } of findWords(text, SEASONS)) {
+    const v = answers.seasons[0] ?? w
+    chips.push({ id: `season:${w}`, type: 'season', label: v, value: v, score: null, source: 'rule',
+      span, word: word(span), key: 'seasons', options: FIELD_BLANKS.seasons.options })
   }
   const budget = /(?:under|below|moins de|max|up to)\s*(\d{2,4})\s*(?:€|eur|euros)?|(\d{2,4})\s*(?:€|eur|euros)/i.exec(text)
   if (budget) {
-    const v = Number(budget[1] ?? budget[2])
+    const v = answers.budgetMax ?? Number(budget[1] ?? budget[2])
+    const span: Span = [budget.index, budget.index + budget[0].length]
     chips.push({ id: 'budget', type: 'budget', label: `≤ ${v} €`, value: v, score: null, source: 'rule',
-      span: [budget.index, budget.index + budget[0].length] })
+      span, word: word(span), key: 'budgetMax', options: FIELD_BLANKS.budgetMax.options })
   }
 
-  // 5. Missing context -> field blanks. Only once the text says something.
+  const kept = chips.filter((c) => !removed.includes(c.id))
+
+  // 5. Missing context -> field blanks ("+ budget" tokens). Only once the text says something.
   if (text.trim().length >= 12) {
-    const has = (t: string) => chips.some((c) => c.type === t)
+    const has = (t: string) => kept.some((c) => c.type === t)
     if (answers.budgetMax == null && !has('budget') && !('budgetMax' in answers.clarifications))
       blanks.push({ id: 'field:budgetMax', span: null, word: null, ...FIELD_BLANKS.budgetMax })
     if (!answers.occasion && !has('occasion'))
@@ -236,37 +236,42 @@ export async function mockInterpret({ text, answers }: InterpretRequest): Promis
       blanks.push({ id: 'field:seasons', span: null, word: null, ...FIELD_BLANKS.seasons })
   }
 
-  return { intent: buildIntent(text, chips, blanks), chips, blanks }
+  const openVague = blanks.filter((b) => b.key === 'clarify').map((b) => b.word!)
+  return {
+    reading: text.trim().length < 8 ? null : buildReading(kept, answers, openVague),
+    openQuestion: blanks.find((b) => b.key === 'clarify')?.question.toLowerCase() ?? null,
+    chips,
+    blanks,
+  }
 }
 
-/** "a fresh gift scent for her" + "what kind of fresh?". Rule-based sentence template. */
-function buildIntent(text: string, chips: Chip[], blanks: Blank[]): Intent | null {
-  if (text.trim().length < 8) return null
-  const vague = blanks.filter((b) => b.key === 'clarify').map((b) => b.word!)
-  const accords = chips.filter((c) => c.type === 'accord').map((c) => String(c.value))
-  const adjectives = [...new Set([...vague, ...accords])].slice(0, 2).join(', ')
-  const occasion = chips.find((c) => c.type === 'occasion')?.value
-  const audience = chips.find((c) => c.type === 'audience')?.label.toLowerCase()
-  const season = chips.find((c) => c.type === 'season')?.value
+/**
+ * The engine's reading as one sentence, from a template (no LLM):
+ * "a fresh, citrus gift scent for her, for summer, under 80 €, no gourmand".
+ * Used for the "Searching for…" line AND the "Searched for: …" summary, so they always match.
+ */
+function buildReading(kept: Chip[], a: Answers, openVague: string[] = []): string {
+  const accords = [
+    ...openVague,
+    ...kept.filter((c) => c.type === 'accord').map((c) => String(c.value)),
+    ...a.families,
+  ]
+  const adjectives = [...new Set(accords)].slice(0, 3).join(', ')
+  const occasion = a.occasion ?? (kept.find((c) => c.type === 'occasion')?.value as string | undefined)
+  const audience = kept.find((c) => c.type === 'audience')?.label.toLowerCase()
+  const seasons = a.seasons.length ? a.seasons : kept.filter((c) => c.type === 'season').map((c) => String(c.value))
+  const budget = a.budgetMax ?? (kept.find((c) => c.type === 'budget')?.value as number | undefined)
+  const avoid = kept.filter((c) => c.type === 'avoid').map((c) => `no ${c.value}`)
 
-  const parts = [
-    'a',
-    adjectives || null,
-    occasion === 'gift' ? 'gift scent' : 'scent',
-    audience ?? null,
-    season ? `for ${season}` : occasion && occasion !== 'gift' ? OCCASION_PHRASE[String(occasion)] ?? `for ${occasion}` : null,
-  ].filter(Boolean)
-
-  return {
-    text: parts.join(' '),
-    openQuestion: blanks.find((b) => b.key === 'clarify')?.question.toLowerCase() ?? null,
-    // Alternatives = other readings. Picking one patches the answers.
-    alternatives: [
-      { label: 'something for every day', patch: { occasion: 'daily / work' } },
-      { label: 'something for the evening', patch: { occasion: 'evening / date' } },
-      { label: 'a gift', patch: { occasion: 'gift' } },
-    ].filter((a) => a.patch.occasion !== occasion),
-  }
+  const head = ['a', adjectives || null, occasion === 'gift' ? 'gift scent' : 'scent', audience ?? null]
+    .filter(Boolean).join(' ')
+  return [
+    head,
+    seasons.length ? `for ${seasons.join(' and ')}` : null,
+    occasion && occasion !== 'gift' ? OCCASION_PHRASE[occasion] ?? `for ${occasion}` : null,
+    budget != null ? `under ${budget} €` : null,
+    ...avoid,
+  ].filter(Boolean).join(', ')
 }
 
 // ---------- POST /recommend ----------
@@ -327,7 +332,7 @@ export async function mockRecommend(req: RecommendRequest): Promise<RecommendRes
   if (!occasion) blanks.push({ id: 'field:occasion', span: null, word: null, ...FIELD_BLANKS.occasion })
   if (seasons.length === 0) blanks.push({ id: 'field:seasons', span: null, word: null, ...FIELD_BLANKS.seasons })
 
-  return { profileSummary: summarise(accords, avoid, occasion, seasons, maxPrice), results: scored, blanks,
+  return { profileSummary: `Searched for: ${buildReading(kept, a)}.`, results: scored, blanks,
     catalogueSize: CATALOGUE.length }
 }
 
@@ -340,16 +345,4 @@ function explain(p: MockPerfume, accords: Set<string>, occasion: string | undefi
   const occ = occasion && occasion === p.occasion ? `, made for ${occasion}` : ''
   const av = avoid.size ? `. Nothing ${[...avoid].join(' or ')}` : ''
   return `${first}${notes}${occ}${av}.`
-}
-
-/** Rule-based profile summary. */
-function summarise(accords: Set<string>, avoid: Set<string>, occasion: string | undefined, seasons: string[], max: number): string {
-  const parts = [
-    accords.size ? `${[...accords].join(', ')} scents` : 'a scent close to your description',
-    seasons.length ? `for ${seasons.join(' and ')}` : null,
-    occasion ? `for ${occasion}` : null,
-    avoid.size ? `nothing ${[...avoid].join(' or ')}` : null,
-    Number.isFinite(max) ? `under ${max} €` : null,
-  ].filter(Boolean)
-  return `You want ${parts.join(', ')}.`
 }

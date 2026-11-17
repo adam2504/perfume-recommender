@@ -50,7 +50,11 @@ export type ChipType =
   | 'audience'
   | 'emotion'
 
-/** Something the engine understood. Shown as a green chip and a dotted underline. */
+/**
+ * Something the engine understood ("a reading").
+ * With a span: shown as a dotted underline on that word. Hover/click it to see the reading,
+ * change it or remove it. Without a span: only part of the "Searching for…" sentence.
+ */
 export interface Chip {
   id: string
   type: ChipType
@@ -61,6 +65,14 @@ export interface Chip {
   source: 'rule' | 'embedding'
   /** Where it was found in the description. null when it comes from elsewhere. */
   span: Span | null
+  /** The word(s) it was read from, e.g. "citrusy". null without span. */
+  word: string | null
+  /**
+   * How to change this reading. Picking an option is applied exactly like answering a blank
+   * with this `key` (see Blank). Empty = can only be removed.
+   */
+  key: keyof Answers | 'clarify' | null
+  options: BlankOption[]
 }
 
 export interface BlankOption {
@@ -79,7 +91,7 @@ export interface BlankOption {
 export interface Blank {
   id: string
   key: keyof Answers | 'clarify'
-  /** Short label for the amber chip, e.g. "Kind of fresh", "Budget". */
+  /** Short label, e.g. "Kind of fresh", "budget" (shown as a "+ budget" token in the text box). */
   label: string
   question: string
   options: BlankOption[]
@@ -87,28 +99,23 @@ export interface Blank {
   word: string | null
 }
 
-/** One alternative reading of the request. Picking it applies `patch` to the answers. */
-export interface IntentAlternative {
-  label: string
-  patch: Partial<Answers>
-}
-
-export interface Intent {
-  /** "a fresh gift scent for her" -> shown as "You want <text>". */
-  text: string
-  /** The main open question, shown after the intent: "what kind of fresh?". */
-  openQuestion: string | null
-  alternatives: IntentAlternative[]
-}
-
 export interface InterpretRequest {
   text: string
   /** Sent so the engine does not ask again what the questionnaire already answers. */
   answers: Answers
+  /** Chip ids the user removed from the search. Left out of `reading`. */
+  removed: string[]
 }
 
 export interface InterpretResponse {
-  intent: Intent | null
+  /**
+   * The engine's reading of the whole request, one sentence built from a template:
+   * shown as "Searching for <reading>". null while the text is too short.
+   * The same sentence comes back as RecommendResponse.profileSummary.
+   */
+  reading: string | null
+  /** The main open question, shown after the reading: "what kind of fresh?". */
+  openQuestion: string | null
   chips: Chip[]
   blanks: Blank[]
 }
@@ -146,7 +153,7 @@ export interface Recommendation {
 }
 
 export interface RecommendResponse {
-  /** Short summary of the user profile, shown above the results. */
+  /** "Searched for: <reading>." Same sentence as InterpretResponse.reading, shown above the results. */
   profileSummary: string
   results: Recommendation[] // max 3, sorted by score desc
   /** Skipped questions that would change the ranking. Same shape as in /interpret. */

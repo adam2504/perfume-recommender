@@ -11,15 +11,15 @@ import { interpret } from '@/api/client'
 import type { Answers, InterpretResponse } from '@/types'
 
 const DELAY = 350
-const EMPTY: InterpretResponse = { intent: null, chips: [], blanks: [] }
+const EMPTY: InterpretResponse = { reading: null, openQuestion: null, chips: [], blanks: [] }
 
-export function useInterpret(answers: Answers) {
+export function useInterpret(answers: Answers, removed: string[]) {
   const [data, setData] = useState<InterpretResponse>(EMPTY)
   const [pending, setPending] = useState(false)
 
-  // Re-run when the text OR the answers change (a filled blank must disappear).
+  // Re-run when the text, the answers or the removed readings change.
   // JSON key = cheap deep comparison for a small object.
-  const key = JSON.stringify(answers)
+  const key = JSON.stringify([answers, removed])
 
   useEffect(() => {
     if (answers.description.trim().length < 3) {
@@ -29,7 +29,7 @@ export function useInterpret(answers: Answers) {
     const ctrl = new AbortController()
     setPending(true)
     const timer = setTimeout(() => {
-      interpret({ text: answers.description, answers }, ctrl.signal)
+      interpret({ text: answers.description, answers, removed }, ctrl.signal)
         .then((res) => {
           if (!ctrl.signal.aborted) setData(res)
         })

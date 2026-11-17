@@ -1,23 +1,23 @@
 // App shell. Three states, all on one page:
-// 1. typing       : headline + feedforward line + text box + chips
-// 2. in between   : same, but vague words / missing details are flagged and asked inline
+// 1. typing       : headline + "Searching for…" line + text box with underlined words
+// 2. in between   : same, but vague words (amber "?") and missing details ("+ budget") are asked inline
 // 3. results      : text box moves to the top, top 3 + "Sharpen" blanks + radar below
-// Nothing is a separate "turn": filling a blank or removing a chip updates the results in place.
+// Each thing is said once, where you act on it: the words carry the interaction, the line
+// summarises, the results show the outcome. Nothing is a separate "turn".
 
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useEffect, useMemo, useState } from 'react'
 import { recommend, USE_MOCK } from '@/api/client'
-import { Composer } from '@/components/Composer'
+import { Composer, type Active } from '@/components/Composer'
+import { EngineDetails } from '@/components/EngineDetails'
 import { FeedforwardLine } from '@/components/FeedforwardLine'
-import { StatusChips } from '@/components/StatusChips'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
-import { TooltipProvider } from '@/components/ui/tooltip'
 import { useInterpret } from '@/hooks/useInterpret'
 import { EMPTY_ANSWERS } from '@/questionnaire/questions'
 import { RefinePanel } from '@/questionnaire/RefinePanel'
 import { Results } from '@/results/Results'
-import type { Answers, Blank, BlankOption, RecommendResponse } from '@/types'
+import type { Answers, Blank, BlankOption, Chip, RecommendResponse } from '@/types'
 
 const STORAGE_KEY = 'perfume.answers.v2'
 
@@ -29,27 +29,29 @@ export default function App() {
   })
   useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(answers)), [answers])
 
-  const [removed, setRemoved] = useState<string[]>([]) // chip ids the user dismissed
-  const [openBlankId, setOpenBlankId] = useState<string | null>(null)
+  const [removed, setRemoved] = useState<string[]>([]) // reading ids removed from the search
+  const [active, setActive] = useState<Active>(null) // word/token whose popover is open
   const [refineOpen, setRefineOpen] = useState(false)
+  const [detailsOpen, setDetailsOpen] = useState(false)
   const [showResults, setShowResults] = useState(false)
   const [result, setResult] = useState<RecommendResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   // 2. Feedforward: what the engine understood so far (debounced while typing).
-  const interp = useInterpret(answers)
-  const chips = interp.chips.filter((c) => !removed.includes(c.id))
+  const interp = useInterpret(answers, removed)
+  const kept = interp.chips.filter((c) => !removed.includes(c.id))
 
   const update = <K extends keyof Answers>(key: K, value: Answers[K]) =>
     setAnswers((prev) => ({ ...prev, [key]: value }))
 
-  // 3. Fill a blank (from a popover, a chip or the Sharpen panel).
-  function pick(blank: Blank, option: BlankOption | null) {
-    setOpenBlankId(null)
+  // 3. Answer a blank OR change a reading (same thing: set one answer).
+  //    From a word popover, a "+ budget" token or the Sharpen panel.
+  function pick(blank: Pick<Blank, 'key' | 'word'>, option: BlankOption | null) {
     setAnswers((prev) => {
       if (blank.key === 'clarify') {
-        return { ...prev, clarifications: { ...prev.clarifications, [blank.word!]: (option?.value as string) ?? null } }
+        const word = blank.word!.toLowerCase()
+        return { ...prev, clarifications: { ...prev.clarifications, [word]: (option?.value as string) ?? null } }
       }
       if (blank.key === 'budgetMax') {
         // "No limit" and "skip" are both null. We remember the question was answered
@@ -61,8 +63,11 @@ export default function App() {
     })
   }
 
+  const toggleRemoved = (chip: Chip) =>
+    setRemoved((r) => (r.includes(chip.id) ? r.filter((id) => id !== chip.id) : [...r, chip.id]))
+
   // 4. Recommendations. Once results are shown, any change re-ranks in place (debounced).
-  const requestKey = JSON.stringify({ answers, chips })
+  const requestKey = JSON.stringify({ answers, kept })
   useEffect(() => {
     if (!showResults) return
     const ctrl = new AbortController()
@@ -70,7 +75,7 @@ export default function App() {
       setLoading(true)
       setError(null)
       try {
-        const res = await recommend({ answers, chips: { kept: chips, removed } }, ctrl.signal)
+        const res = await recommend({ answers, chips: { kept, removed } }, ctrl.signal)
         if (!ctrl.signal.aborted) setResult(res)
       } catch (e) {
         if (!ctrl.signal.aborted) setError(e instanceof Error ? e.message : 'Unknown error')
@@ -103,6 +108,7 @@ export default function App() {
   function reset() {
     setAnswers(EMPTY_ANSWERS)
     setRemoved([])
+    setActive(null)
     setShowResults(false)
     setResult(null)
   }
@@ -115,11 +121,15 @@ export default function App() {
     <Composer
       value={answers.description}
       onChange={(t) => update('description', t)}
-      chips={chips}
+      chips={interp.chips}
+      removed={removed}
       blanks={interp.blanks}
-      openBlankId={openBlankId}
-      setOpenBlankId={setOpenBlankId}
+      // In results mode, missing fields live in the Sharpen panel instead of "+ budget" tokens.
+      showTokens={!showResults}
+      active={active}
+      setActive={setActive}
       onPick={pick}
+      onToggleRemoved={toggleRemoved}
       onSubmit={() => answers.description.trim().length >= 3 && setShowResults(true)}
       loading={loading}
       refineOpen={refineOpen}
@@ -131,8 +141,7 @@ export default function App() {
   return (
     // reducedMotion="user": Motion follows the OS "reduce motion" setting.
     <MotionConfig reducedMotion="user">
-      <TooltipProvider>
-        <div className="min-h-svh bg-background text-foreground">
+      <div className="min-h-svh bg-background text-foreground">
           <header className="flex items-center justify-between px-6 py-4 text-sm">
             <button type="button" onClick={reset} className="font-semibold">Scentwise</button>
             <span className="text-muted-foreground">
@@ -158,24 +167,35 @@ export default function App() {
             <div className="flex flex-col gap-3">
               {!showResults && (
                 <FeedforwardLine
-                  intent={interp.intent}
+                  reading={interp.reading}
+                  openQuestion={interp.openQuestion}
                   pending={interp.pending}
-                  onAlternative={(patch) => setAnswers((prev) => ({ ...prev, ...patch }))}
-                  onOpenQuestion={() => setOpenBlankId(interp.blanks.find((b) => b.key === 'clarify')?.id ?? null)}
+                  onOpenQuestion={() => {
+                    const id = interp.blanks.find((b) => b.key === 'clarify')?.id
+                    if (id) setActive({ id, pinned: true })
+                  }}
                 />
               )}
               {composer}
-              <StatusChips
-                chips={chips}
-                // In results mode, open blanks live in the Sharpen panel instead.
-                blanks={showResults ? [] : interp.blanks}
-                removedCount={removed.length}
-                onRemove={(id) => setRemoved((r) => [...r, id])}
-                onRestore={() => setRemoved([])}
-                openBlankId={openBlankId}
-                setOpenBlankId={setOpenBlankId}
-                onPick={pick}
-              />
+              {interp.chips.length + interp.blanks.length > 0 && (
+                <div className="flex flex-wrap items-baseline gap-x-2 px-2 text-xs text-muted-foreground">
+                  <span>Underlined words are what the engine understood. Hover one to see how it was read, change it or remove it.</span>
+                  <Button variant="link" size="xs" className="h-auto px-0 text-xs" aria-expanded={detailsOpen}
+                    onClick={() => setDetailsOpen((o) => !o)}>
+                    {detailsOpen ? 'Hide engine details' : 'Engine details'}
+                  </Button>
+                </div>
+              )}
+              <Collapsible open={detailsOpen} onOpenChange={setDetailsOpen}>
+                <CollapsibleContent>
+                  <EngineDetails
+                    chips={interp.chips}
+                    removed={removed}
+                    blanks={showResults ? interp.blanks.filter((b) => b.span) : interp.blanks}
+                    onOpen={(id) => setActive({ id, pinned: true })}
+                  />
+                </CollapsibleContent>
+              </Collapsible>
               {/* Inside the same group, so the closed panel adds no empty gap. */}
               <Collapsible open={refineOpen} onOpenChange={setRefineOpen}>
                 <CollapsibleContent>
@@ -199,8 +219,7 @@ export default function App() {
 
             {showResults && <Results data={result} loading={loading} blanks={resultBlanks} onPick={pick} />}
           </main>
-        </div>
-      </TooltipProvider>
+      </div>
     </MotionConfig>
   )
 }

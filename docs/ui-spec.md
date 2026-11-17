@@ -3,20 +3,21 @@
 Inspired by Bruce Liu, "Beyond Taking Turns" (demos.liubruce.me/intra-turn).
 We take the two interaction patterns, not the look.
 
-## Pattern 1: Feedforward on the description box
-While the user types, show what the engine understood as chips, before they search.
+## Pattern 1: Feedforward on the words themselves
+While the user types, the words the engine understood are underlined inside the text box.
+Hover or click one: a popover shows how it was read ("Season · summer"), the similarity score,
+options to change it, and "Remove this from the search". Removed words are struck through.
+Above the box, a read-only line summarises the whole reading: "Searching for a fresh scent,
+for summer, under 80 €, no gourmand". No chip row: each thing is said once, where you act on it.
+"Engine details" lists the same readings for keyboard/touch users and for the demo (all scores).
 
-    "something fresh for summer, not too sweet, under 80€"
-    [🍋 citrus 0.82] [🌊 aquatic 0.74] [☀️ summer] [🚫 gourmand] [≤ 80 €]
-
-- ✕ on a chip removes it. Removed chip ids go into `chips.removed` in `/recommend`.
-- Rule chips (season, budget, avoid) come from regex/keywords. Accord chips come from embedding similarity.
-- This makes the semantic analysis visible in the demo, which the grading asks for.
+Our output is always the top 3, so unlike the demo there is no "what do you want back" choice.
 
 ## Pattern 2: Leaving blanks
-The full questionnaire stays (the brief requires it). After the first results, questions the user
-skipped show up inline as blanks: "Worn in ___". Filling one re-calls `/recommend` and the
-ranking updates in place.
+Vague words ("fresh") are drawn amber with a "?": the engine asks "What kind of fresh?" instead
+of guessing. Missing fields appear as "+ occasion" tokens after the text. The full questionnaire
+stays in "Refine" (the brief requires it). After the first results, open questions move to the
+"Sharpen these results" panel: filling one re-ranks in place.
 
 ## Required by the brief (requirement 6)
 - Profile summary: done

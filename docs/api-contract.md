@@ -1,4 +1,4 @@
-# API contract: UI <-> engine (v2)
+# API contract: UI <-> engine (v3)
 
 The TypeScript mirror is `web/src/types.ts`, and a working fake is `web/src/api/mock.ts`.
 Change all three together. Scores are floats in [0, 1]. A `span` is a character range
@@ -7,49 +7,56 @@ Change all three together. Scores are floats in [0, 1]. A `span` is a character 
 ## POST /interpret
 
 Called while the user types (debounced 350 ms) and again when an answer changes.
-Says what the engine understood (chips), what it still needs (blanks), and one intent sentence.
+Says what the engine understood (chips = "readings"), what it still needs (blanks),
+and one sentence summarising the whole reading.
 
 Request
 ```json
-{ "text": "A fresh gift for my girlfriend, not too sweet", "answers": { "...": "same object as /recommend" } }
+{
+  "text": "Something fresh for summer, not too sweet, under 80€",
+  "answers": { "...": "same object as /recommend" },
+  "removed": ["avoid:gourmand"]
+}
 ```
-`answers` is sent so the engine does not ask again what the questionnaire already answers.
+- `answers`: so the engine does not ask again what the questionnaire already answers, and so an
+  explicit answer beats what is read in the text (picked "winter" on the word "summer" -> winter).
+- `removed`: reading ids the user removed from the search. Still returned (the UI strikes them
+  through), but left out of `reading`.
 
 Response
 ```json
 {
-  "intent": {
-    "text": "a fresh gift scent for her",
-    "openQuestion": "what kind of fresh?",
-    "alternatives": [
-      { "label": "something for the evening", "patch": { "occasion": "evening / date" } }
-    ]
-  },
+  "reading": "a fresh scent, for summer, under 80 €, no gourmand",
+  "openQuestion": "what kind of fresh?",
   "chips": [
+    { "id": "season:summer", "type": "season", "label": "summer", "value": "summer",
+      "score": null, "source": "rule", "span": [20, 26], "word": "summer",
+      "key": "seasons", "options": [ { "label": "spring", "value": "spring" }, { "label": "summer", "value": "summer" } ] },
     { "id": "avoid:gourmand", "type": "avoid", "label": "No gourmand", "value": "gourmand",
-      "score": null, "source": "rule", "span": [31, 44] },
-    { "id": "audience:For her", "type": "audience", "label": "For her", "value": "For her",
-      "score": null, "source": "rule", "span": [20, 30] }
+      "score": null, "source": "rule", "span": [28, 41], "word": "not too sweet", "key": null, "options": [] }
   ],
   "blanks": [
-    { "id": "clarify:fresh", "key": "clarify", "label": "Kind of fresh", "word": "fresh", "span": [2, 7],
+    { "id": "clarify:fresh", "key": "clarify", "label": "Kind of fresh", "word": "fresh", "span": [10, 15],
       "question": "What kind of fresh?",
-      "options": [
-        { "label": "Citrus", "value": "citrus", "hint": "lemon, bergamot, grapefruit" },
-        { "label": "Aquatic", "value": "aquatic", "hint": "sea breeze, salt, ozone" }
-      ] },
-    { "id": "field:budgetMax", "key": "budgetMax", "label": "Budget", "word": null, "span": null,
-      "question": "Budget up to…", "options": [ { "label": "≤ 80 €", "value": 80 }, { "label": "No limit", "value": null } ] }
+      "options": [ { "label": "Citrus", "value": "citrus", "hint": "lemon, bergamot, grapefruit" } ] },
+    { "id": "field:occasion", "key": "occasion", "label": "Occasion", "word": null, "span": null,
+      "question": "Mostly for…", "options": [ { "label": "gift", "value": "gift" } ] }
   ]
 }
 ```
-- `chips[].type`: accord | note | season | budget | avoid | occasion | audience | emotion
-- `chips[].score`: cosine similarity between the text and the accord/note embedding. `null` for rule chips.
-- `chips[].span`: where the chip was found, so the UI can underline the word. `null` if not from the text.
+- `reading`: built from a template, no LLM. The UI shows it as "Searching for <reading>".
+  `/recommend` returns the same sentence as `profileSummary` ("Searched for: <reading>."), so both match.
+- `chips[]` (readings): each one with a `span` is drawn as an underlined word. Hover/click shows
+  `label`, `score`, `options`. Without `span` it only counts in `reading`.
+  - `score`: cosine similarity between the text and the accord/note embedding. `null` for rule readings.
+  - `key` + `options`: how to change the reading. Picking an option is applied exactly like
+    answering a blank with this `key`. `key: null` / no options = it can only be removed.
+  - `type`: accord | note | season | budget | avoid | occasion | audience | emotion
 - `blanks` with `key: "clarify"`: a vague word the engine cannot rank on alone ("fresh", "warm").
-  The UI highlights `span` and asks `question`. The answer is stored in `answers.clarifications[word]`.
-- `blanks` with another `key`: a questionnaire field that is still empty and would change the ranking.
-- `intent.alternatives[].patch`: applied to `answers` when the user picks that reading.
+  Drawn amber with "?". The answer is stored in `answers.clarifications[word]`.
+- `blanks` with another `key` (no span): a questionnaire field still empty that would change the
+  ranking. Drawn as a "+ occasion" token at the end of the text.
+- `openQuestion`: the first vague-word question, shown after the reading.
 
 ## POST /recommend
 
@@ -68,11 +75,12 @@ Request
 ```
 - `clarifications[word] = null` means "skip, let the engine decide".
 - `clarifications.budgetMax = null` means the budget question was answered with "No limit".
+- `chips.kept` = readings not removed by the user. An explicit answer in `answers` beats a kept reading.
 
 Response
 ```json
 {
-  "profileSummary": "You want citrus scents, for gift, nothing gourmand, under 80 €.",
+  "profileSummary": "Searched for: a citrus gift scent, under 80 €, no gourmand.",
   "catalogueSize": 255,
   "results": [
     {
