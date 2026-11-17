@@ -21,6 +21,7 @@ import { ReadingMenu } from '@/components/ReadingMenu'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
+import { sameWord } from '@/lib/textFields'
 import { cn } from '@/lib/utils'
 import type { Blank, BlankOption, Chip } from '@/types'
 
@@ -294,12 +295,6 @@ export function Composer(props: Props) {
 
 /** Ids of things that ask the user something: vague words and missing-field tokens. */
 const isAsk = (id: string | null) => !!id && (id.startsWith('clarify:') || id.startsWith('field:'))
-
-/** True when the text at `span` is still the word the engine read (case-insensitive). */
-function sameWord(text: string, span: [number, number], word: string | null) {
-  if (span[1] > text.length) return false
-  return !word || text.slice(span[0], span[1]).toLowerCase() === word.toLowerCase()
-}
 
 /**
  * Split the text into plain parts and decorated parts.

@@ -3,12 +3,14 @@
 // Likert 1 to 5, guided yes/no with a follow-up, and a number (budget).
 // The description itself is the big text box above, so it is not repeated here.
 
-import { Download } from 'lucide-react'
+import { Download, Link2 } from 'lucide-react'
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { SYNCED_KEYS, type SyncedKey, type SyncedValues } from '@/lib/textFields'
 import type { Answers } from '@/types'
 import { STEPS, type Question } from './questions'
 
@@ -16,9 +18,14 @@ interface Props {
   answers: Answers
   onChange: <K extends keyof Answers>(key: K, value: Answers[K]) => void
   onExport: () => void
+  /**
+   * Season, occasion and budget live in the sentence: Refine shows what was read there and
+   * writes changes back into the text (see lib/textFields.ts), so the two never duplicate.
+   */
+  synced: { values: SyncedValues; set: <K extends SyncedKey>(key: K, value: SyncedValues[K]) => void }
 }
 
-export function RefinePanel({ answers, onChange, onExport }: Props) {
+export function RefinePanel({ answers, onChange, onExport, synced }: Props) {
   return (
     <div className="flex flex-col gap-6 rounded-3xl border bg-card p-5">
       {STEPS.map((step) => {
@@ -29,7 +36,7 @@ export function RefinePanel({ answers, onChange, onExport }: Props) {
             <FieldLegend>{step.title}</FieldLegend>
             <FieldGroup>
               {questions.map((q) => (
-                <QuestionField key={q.key} q={q} answers={answers} onChange={onChange} />
+                <QuestionField key={q.key} q={q} answers={answers} onChange={onChange} synced={synced} />
               ))}
             </FieldGroup>
           </FieldSet>
@@ -44,10 +51,21 @@ export function RefinePanel({ answers, onChange, onExport }: Props) {
   )
 }
 
-function QuestionField({ q, answers, onChange }: { q: Question } & Omit<Props, 'onExport'>) {
+const isSynced = (k: keyof Answers): k is SyncedKey => (SYNCED_KEYS as string[]).includes(k)
+
+/** Small note under a synced field. */
+const SyncNote = () => (
+  <FieldDescription className="flex items-center gap-1 text-xs">
+    <Link2 className="size-3" aria-hidden /> Linked to your sentence
+  </FieldDescription>
+)
+
+function QuestionField({ q, answers, onChange, synced }: { q: Question } & Omit<Props, 'onExport'>) {
   const id = `q-${q.key}`
-  const value = answers[q.key]
-  const set = (v: unknown) => onChange(q.key, v as never)
+  const syncedKey = isSynced(q.key) ? q.key : null
+  // Synced fields: value read from the sentence, changes written into it.
+  const value = syncedKey ? synced.values[syncedKey] : answers[q.key]
+  const set = (v: unknown) => (syncedKey ? synced.set(syncedKey, v as never) : onChange(q.key, v as never))
 
   switch (q.kind) {
     case 'text':
@@ -67,6 +85,7 @@ function QuestionField({ q, answers, onChange }: { q: Question } & Omit<Props, '
             value={value as string[]} onValueChange={set}>
             {q.options!.map((o) => <ToggleGroupItem key={o} value={o}>{o}</ToggleGroupItem>)}
           </ToggleGroup>
+          {syncedKey && <SyncNote />}
         </Field>
       )
 
@@ -79,6 +98,7 @@ function QuestionField({ q, answers, onChange }: { q: Question } & Omit<Props, '
             value={(value as string | null) ?? ''} onValueChange={(v) => set(v || null)}>
             {q.options!.map((o) => <ToggleGroupItem key={o} value={o}>{o}</ToggleGroupItem>)}
           </ToggleGroup>
+          {syncedKey && <SyncNote />}
         </Field>
       )
 
@@ -111,12 +131,33 @@ function QuestionField({ q, answers, onChange }: { q: Question } & Omit<Props, '
       )
 
     case 'budget':
-      return (
-        <Field className="max-w-48">
-          <FieldLabel htmlFor={id}>{q.title}</FieldLabel>
-          <Input id={id} type="number" min={0} placeholder="No limit" value={(value as number | null) ?? ''}
-            onChange={(e) => set(e.target.value === '' ? null : Number(e.target.value))} />
-        </Field>
-      )
+      return <BudgetField id={id} title={q.title} value={value as number | null} onCommit={set} synced={!!syncedKey} />
   }
+}
+
+/**
+ * Budget writes into the sentence, so it commits on Enter or when leaving the field,
+ * not on every keystroke ("under 1€", "under 12€", "under 120€" would rewrite the text 3 times).
+ */
+function BudgetField({ id, title, value, onCommit, synced }: {
+  id: string; title: string; value: number | null; onCommit: (v: number | null) => void; synced: boolean
+}) {
+  const [draft, setDraft] = useState<string | null>(null) // null = show the value from the sentence
+  const commit = () => {
+    if (draft == null) return
+    const v = draft.trim() === '' ? null : Number(draft)
+    setDraft(null)
+    if (v !== value) onCommit(v)
+  }
+  return (
+    <Field className="max-w-56">
+      <FieldLabel htmlFor={id}>{title}</FieldLabel>
+      <Input id={id} type="number" min={0} placeholder="No limit"
+        value={draft ?? (value ?? '')}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === 'Enter' && commit()} />
+      {synced && <SyncNote />}
+    </Field>
+  )
 }

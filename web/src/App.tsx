@@ -14,6 +14,7 @@ import { FeedforwardLine } from '@/components/FeedforwardLine'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { useInterpret } from '@/hooks/useInterpret'
+import { readFields, writeField, type SyncedKey, type SyncedValues } from '@/lib/textFields'
 import { cn } from '@/lib/utils'
 import { EMPTY_ANSWERS } from '@/questionnaire/questions'
 import { RefinePanel } from '@/questionnaire/RefinePanel'
@@ -25,7 +26,7 @@ const EASE = [0.22, 1, 0.36, 1] as const
 const MOVE = { duration: 0.45, ease: EASE } // the box gliding between centre and top
 const FADE_OUT = { opacity: 0, y: -8, filter: 'blur(2px)', transition: { duration: 0.2, ease: EASE } }
 
-const STORAGE_KEY = 'perfume.answers.v3' // v3: inline answers live in the text, older saves are dropped
+const STORAGE_KEY = 'perfume.answers.v4' // v4: season/occasion/budget live in the text, older saves are dropped
 
 export default function App() {
   // 1. Answers (restored from localStorage so a refresh does not lose them).
@@ -50,6 +51,18 @@ export default function App() {
 
   const update = <K extends keyof Answers>(key: K, value: Answers[K]) =>
     setAnswers((prev) => ({ ...prev, [key]: value }))
+
+  // Season / occasion / budget: Refine reads them from the sentence and writes them into it.
+  const syncedValues = readFields(answers.description, kept)
+  function setSynced<K extends SyncedKey>(key: K, value: SyncedValues[K]) {
+    setAnswers((prev) => {
+      const description = writeField(prev.description, interp.chips, key, value)
+      const clarifications = { ...prev.clarifications }
+      if (key === 'budgetMax') delete clarifications.budgetMax
+      // The text now holds the value: clear any stored copy so they cannot disagree.
+      return { ...prev, description, clarifications, seasons: [], occasion: null, budgetMax: null }
+    })
+  }
 
   // 3. Answer a blank OR change a reading. The TEXT is the source of truth for anything answered
   //    inline, so a new sentence never inherits answers from an old one:
@@ -323,7 +336,8 @@ export default function App() {
               {/* Inside the same group, so the closed panel adds no empty gap. */}
               <Collapsible open={refineOpen && !showResults} onOpenChange={setRefineOpen}>
                 <CollapsibleContent>
-                  <RefinePanel answers={answers} onChange={update} onExport={exportAnswers} />
+                  <RefinePanel answers={answers} onChange={update} onExport={exportAnswers}
+                    synced={{ values: syncedValues, set: setSynced }} />
                 </CollapsibleContent>
               </Collapsible>
             </motion.div>

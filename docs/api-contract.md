@@ -68,6 +68,15 @@ Response
 
 UI limits: at most 2 amber words and 3 tokens at a time, tokens only after a 1 s typing pause.
 
+### Season, occasion and budget live in the sentence (also when set from Refine)
+
+The Refine questionnaire does not keep its own copy of these 3 fields. It shows what `/interpret`
+read in the text (readings of type `season`, `occasion`, `budget`) and writes changes back into the
+sentence (`web/src/lib/textFields.ts`): it replaces the phrase that holds the field, or appends one.
+Phrases written by the UI, which the engine must read back:
+`for spring and summer`, `for work`, `for the evening`, `as a gift`, `for sport`, `under 90€`.
+So `answers.seasons`, `answers.occasion` and `answers.budgetMax` stay empty in normal use.
+
 ### Blank options carry the words to write: the text is the source of truth
 
 Every blank option has an optional `text`. When the user picks it, the UI
