@@ -2,9 +2,11 @@
 // Covers requirement 6 of the brief: profile summary, semantic scores, per-category scores,
 // ranked recommendations and a visualisation.
 
+import { RotateCcw } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart } from 'recharts'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
 import { Progress } from '@/components/ui/progress'
@@ -29,9 +31,11 @@ interface Props {
   loading: boolean
   blanks: Blank[]
   onPick: (blank: Blank, option: BlankOption | null) => void
+  /** Start over: empty box, no results. */
+  onNewSearch: () => void
 }
 
-export function Results({ data, loading, blanks, onPick }: Props) {
+export function Results({ data, loading, blanks, onPick, onNewSearch }: Props) {
   // First load: placeholders with the final layout, so nothing jumps.
   if (!data) {
     return (
@@ -44,7 +48,13 @@ export function Results({ data, loading, blanks, onPick }: Props) {
   return (
     // While re-ranking, keep the old cards visible but dimmed (no flash of empty content).
     <section aria-busy={loading} className={cn('flex flex-col gap-6 transition-opacity', loading && 'opacity-60')}>
-      <p className="px-2 text-sm text-muted-foreground">{data.profileSummary}</p>
+      <div className="flex flex-wrap items-center gap-3 px-2">
+        <p className="text-sm text-muted-foreground">{data.profileSummary}</p>
+        <Button variant="outline" size="sm" className="ml-auto rounded-full" onClick={onNewSearch}>
+          <RotateCcw data-icon="inline-start" />
+          New search
+        </Button>
+      </div>
 
       {data.results.length === 0 ? (
         <p className="px-2">No perfume matches these constraints. Try a higher budget or remove a chip.</p>

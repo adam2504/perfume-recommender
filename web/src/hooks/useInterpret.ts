@@ -14,7 +14,8 @@ const DELAY = 350
 const EMPTY: InterpretResponse = { reading: null, openQuestion: null, chips: [], blanks: [] }
 
 export function useInterpret(answers: Answers, removed: string[]) {
-  const [data, setData] = useState<InterpretResponse>(EMPTY)
+  // `key` = the input this data was computed for, so callers know if it is up to date.
+  const [data, setData] = useState<InterpretResponse & { key: string | null }>({ ...EMPTY, key: null })
   const [pending, setPending] = useState(false)
 
   // Re-run when the text, the answers or the removed readings change.
@@ -23,7 +24,7 @@ export function useInterpret(answers: Answers, removed: string[]) {
 
   useEffect(() => {
     if (answers.description.trim().length < 3) {
-      setData(EMPTY)
+      setData({ ...EMPTY, key })
       return
     }
     const ctrl = new AbortController()
@@ -31,7 +32,7 @@ export function useInterpret(answers: Answers, removed: string[]) {
     const timer = setTimeout(() => {
       interpret({ text: answers.description, answers, removed }, ctrl.signal)
         .then((res) => {
-          if (!ctrl.signal.aborted) setData(res)
+          if (!ctrl.signal.aborted) setData({ ...res, key })
         })
         .catch(() => {
           /* aborted or network error: keep the previous chips */
@@ -48,5 +49,6 @@ export function useInterpret(answers: Answers, removed: string[]) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 
-  return { ...data, pending }
+  // ready = the readings match the current text and answers (no newer request in flight).
+  return { ...data, pending, ready: data.key === key }
 }

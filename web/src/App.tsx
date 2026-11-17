@@ -6,7 +6,7 @@
 // summarises, the results show the outcome. Nothing is a separate "turn".
 
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { recommend, USE_MOCK } from '@/api/client'
 import { Composer, type Active } from '@/components/Composer'
 import { EngineDetails } from '@/components/EngineDetails'
@@ -117,28 +117,47 @@ export default function App() {
     setRemoved((r) => (r.includes(chip.id) ? r.filter((id) => id !== chip.id) : [...r, chip.id]))
 
   // 5. Recommendations. Once results are shown, any change re-ranks in place (debounced).
+  //    Only on an explicit request: Enter / arrow, "Show top 3 now", "Update results", or a blank
+  //    answered in the Sharpen panel. Editing the text after a search does NOT re-run it: the UI
+  //    says the search changed and offers "Update results" (or "New search" to start over).
   const requestKey = JSON.stringify({ answers, kept })
+  const [searchId, setSearchId] = useState(0) // incremented by each explicit request
+  const lastRun = useRef(0)
+  const [searchedKey, setSearchedKey] = useState<string | null>(null) // input of the shown results
+
+  function requestSearch() {
+    if (answers.description.trim().length < 3) return
+    setShowResults(true)
+    setSearchId((n) => n + 1)
+  }
+
+  // Run a requested search once the readings match the current text (the text may have just
+  // changed, e.g. a Sharpen answer appended ", as a gift", and /interpret needs a moment).
   useEffect(() => {
-    if (!showResults) return
+    if (searchId === lastRun.current || !interp.ready) return
+    lastRun.current = searchId
     const ctrl = new AbortController()
-    const timer = setTimeout(async () => {
+    const key = requestKey
+    const run = async () => {
       setLoading(true)
       setError(null)
       try {
         const res = await recommend({ answers, chips: { kept, removed } }, ctrl.signal)
-        if (!ctrl.signal.aborted) setResult(res)
+        if (!ctrl.signal.aborted) {
+          setResult(res)
+          setSearchedKey(key)
+        }
       } catch (e) {
         if (!ctrl.signal.aborted) setError(e instanceof Error ? e.message : 'Unknown error')
       } finally {
         if (!ctrl.signal.aborted) setLoading(false)
       }
-    }, 300)
-    return () => {
-      clearTimeout(timer)
-      ctrl.abort()
     }
+    run()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showResults, requestKey])
+  }, [searchId, interp.ready])
+
+  const outdated = showResults && result != null && !loading && searchedKey !== requestKey
 
   // Blanks shown under the results: vague words from /interpret + missing fields from /recommend.
   const resultBlanks = useMemo(() => {
@@ -155,12 +174,18 @@ export default function App() {
     URL.revokeObjectURL(a.href)
   }
 
+  // "New search": start over from an empty box (questionnaire answers included).
   function reset() {
     setAnswers(EMPTY_ANSWERS)
     setRemoved([])
     setActive(null)
     setShowResults(false)
     setResult(null)
+    setSearchedKey(null)
+    setError(null)
+    window.scrollTo({ top: 0 })
+    // Focus the empty box once it is rendered again.
+    window.setTimeout(() => document.querySelector<HTMLTextAreaElement>('textarea[aria-label]')?.focus(), 0)
   }
 
   const hasText = answers.description.trim().length >= 12
@@ -180,7 +205,7 @@ export default function App() {
       setActive={setActive}
       onPick={pick}
       onToggleRemoved={toggleRemoved}
-      onSubmit={() => answers.description.trim().length >= 3 && setShowResults(true)}
+      onSubmit={requestSearch}
       loading={loading}
       refineOpen={refineOpen}
       onToggleRefine={() => setRefineOpen((o) => !o)}
@@ -259,7 +284,7 @@ export default function App() {
                 <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
                   className="flex flex-wrap items-center gap-3 px-1">
                   {/* Never block the user: they can search with blanks still open. */}
-                  <Button className="rounded-full" onClick={() => setShowResults(true)}>Show top 3 now</Button>
+                  <Button className="rounded-full" onClick={requestSearch}>Show top 3 now</Button>
                   <span className="text-xs text-muted-foreground">Open blanks stay editable under the results.</span>
                 </motion.div>
               )}
@@ -267,7 +292,30 @@ export default function App() {
 
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
-            {showResults && <Results data={result} loading={loading} blanks={resultBlanks} onPick={pick} />}
+            {/* After a search, edits do not re-run it: say so, and let the user choose. */}
+            <AnimatePresence>
+              {outdated && (
+                <motion.div role="status" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+                  className="-mt-2 flex flex-wrap items-center gap-3 px-2 text-sm text-muted-foreground">
+                  <span>Your search changed. The results below are for the previous one.</span>
+                  <Button size="sm" className="rounded-full" onClick={requestSearch}>Update results</Button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {showResults && (
+              <Results
+                data={result}
+                loading={loading}
+                blanks={resultBlanks}
+                // A Sharpen answer is an explicit request: write it in the text, then re-rank.
+                onPick={(b, o) => {
+                  pick(b, o)
+                  requestSearch()
+                }}
+                onNewSearch={reset}
+              />
+            )}
           </main>
       </div>
     </MotionConfig>
