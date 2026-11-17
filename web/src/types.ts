@@ -7,8 +7,13 @@
 export interface Answers {
   /** Open question: free-text description of the wanted perfume. The core NLP input. */
   description: string
-  /** Multiple choice: preferred olfactory families (e.g. "woody", "citrus"). */
+  /** Multiple choice: preferred olfactory families, dataset values (e.g. "Woody", "Citrus & Fresh"). */
   families: string[]
+  /** Checkboxes: notes the user loves / wants to avoid (dataset note names, e.g. "bergamot"). */
+  notesLiked: string[]
+  notesAvoided: string[]
+  /** Single choice: who wears it. Dataset values: "for women" | "for men" | "unisex". */
+  gender: string | null
   /** Checkboxes: feelings the perfume should bring (e.g. "confident", "calm"). */
   emotions: string[]
   /** Open question: extra emotional context in the user's own words (optional). */
@@ -21,7 +26,7 @@ export interface Answers {
   intensity: number | null
   /** Likert 1 to 5: how long it should last (1 = a few hours, 5 = all day+). */
   longevity: number | null
-  /** Max budget in euros. null = no limit or not answered. */
+  /** Max budget in US$ per 100 ml (dataset prices). null = no limit or not answered. */
   budgetMax: number | null
   /** Guided question: does the user already love a perfume? If yes, which one. */
   hasReference: boolean | null
@@ -48,6 +53,7 @@ export type ChipType =
   | 'avoid'
   | 'occasion'
   | 'audience'
+  | 'intensity'
   | 'emotion'
 
 /**
@@ -145,7 +151,10 @@ export interface Recommendation {
   name: string
   brand: string
   family: string
+  /** US$ per 100 ml. null = no exact price in the dataset, see priceTier. */
   price: number | null
+  /** Dataset price tier: "budget" (< $80) | "mid-range" ($80-200) | "luxury" (> $200). */
+  priceTier: string | null
   /** Final weighted score in [0, 1]. */
   score: number
   breakdown: ScoreBreakdown

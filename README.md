@@ -22,7 +22,10 @@ npm install
 npm run dev        # http://localhost:5173
 ```
 
-It runs on a **mock engine** (`web/src/api/mock.ts`) with fictional perfumes, so the UI can be
+It runs on a **mock engine** (`web/src/api/mock.ts`) on the **real dataset** (255 perfumes,
+`data/perfumes.csv` by Valentine, copied to `web/src/data/catalogue.json` by
+`python3 scripts/build_catalogue.py`). Its "NLP" is keyword matching on the dataset's 64 accords and
+415 notes, with fake similarity scores, so the UI can be
 built before the real engine exists. To call the real API, copy `.env.example` to `.env`
 and set `VITE_USE_MOCK=false`.
 

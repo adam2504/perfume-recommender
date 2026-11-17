@@ -26,7 +26,7 @@ const EASE = [0.22, 1, 0.36, 1] as const
 const MOVE = { duration: 0.45, ease: EASE } // the box gliding between centre and top
 const FADE_OUT = { opacity: 0, y: -8, filter: 'blur(2px)', transition: { duration: 0.2, ease: EASE } }
 
-const STORAGE_KEY = 'perfume.answers.v4' // v4: season/occasion/budget live in the text, older saves are dropped
+const STORAGE_KEY = 'perfume.answers.v5' // v5: dataset vocabulary (US$, 9 families), older saves are dropped
 
 export default function App() {
   // 1. Answers (restored from localStorage so a refresh does not lose them).

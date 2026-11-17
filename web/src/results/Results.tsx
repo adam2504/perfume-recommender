@@ -26,6 +26,9 @@ const LABELS: Record<keyof ScoreBreakdown, string> = {
 }
 const KEYS = Object.keys(LABELS) as (keyof ScoreBreakdown)[]
 const pct = (x: number) => Math.round(x * 100)
+/** "$180 / 100 ml", or the dataset tier when there is no exact price. */
+const priceLabel = (r: Recommendation) =>
+  r.price != null ? `$${Math.round(r.price)} / 100 ml` : r.priceTier ? `${r.priceTier} (no exact price)` : 'price unknown'
 
 // Reveal choreography (Design, screen 5): title, then #1 alone, then #2 and #3 ~120 ms later,
 // then the Sharpen panel, the radar and "How we read this".
@@ -178,7 +181,7 @@ function HeroCard({ r, delay }: { r: Recommendation; delay: number }) {
           <CardTitle className="text-2xl">{r.name}</CardTitle>
           <CardDescription>
             {r.brand}
-            {r.price != null && ` · ${r.price} €`}
+            {` · ${priceLabel(r)}`}
           </CardDescription>
           <CardAction className="text-5xl font-semibold text-brand tabular-nums">
             <CountUp value={pct(r.score)} delay={delay + 0.1} />%
@@ -218,7 +221,7 @@ function SmallCard({ r, rank, delay }: { r: Recommendation; rank: number; delay:
         <CardTitle>{r.name}</CardTitle>
         <CardDescription>
           {r.brand}
-          {r.price != null && ` · ${r.price} €`}
+          {` · ${priceLabel(r)}`}
         </CardDescription>
         <CardAction className="text-2xl font-semibold tabular-nums">
           <CountUp value={pct(r.score)} delay={delay + 0.1} />%

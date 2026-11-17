@@ -3,10 +3,10 @@
 // The brief asks for several question types: open text, Likert, single choice,
 // multiple choice, checkboxes and guided (yes/no then follow-up). All are covered below.
 //
-// IMPORTANT: option values (families, emotions, occasions, seasons) must match the
-// labels used in the dataset, otherwise the engine cannot compare them.
-// Check with the dataset owner before the vocabulary is frozen.
+// Option values (families, notes, occasions, seasons, gender) are the dataset's values
+// (lib/vocab.ts), so the engine can compare them directly.
 
+import { DISLIKE_CANDIDATES, FAMILIES, GENDERS, OCCASIONS, POPULAR_NOTES, SEASONS } from '@/lib/vocab'
 import type { Answers } from '../types'
 
 export type QuestionKind = 'text' | 'likert' | 'single' | 'multi' | 'yesno' | 'budget'
@@ -31,16 +31,11 @@ export interface Step {
   questions: Question[]
 }
 
-export const FAMILIES = [
-  'citrus', 'floral', 'woody', 'amber', 'fresh', 'aquatic',
-  'gourmand', 'green', 'aromatic', 'chypre', 'leather', 'musky',
-]
+// Option values = dataset values (see lib/vocab.ts and data/README.md).
 export const EMOTIONS = [
   'confident', 'elegant', 'calm', 'joyful', 'seductive',
   'energetic', 'cozy', 'mysterious',
 ]
-export const OCCASIONS = ['daily / work', 'evening / date', 'gift', 'sport / casual']
-export const SEASONS = ['spring', 'summer', 'autumn', 'winter']
 
 export const STEPS: Step[] = [
   {
@@ -53,7 +48,7 @@ export const STEPS: Step[] = [
         title: 'Describe the perfume you are looking for',
         help: 'Your own words. This is what the semantic engine reads first.',
         placeholder:
-          'e.g. An elegant, fresh perfume, slightly woody, for everyday office wear, with subtle floral notes.',
+          'e.g. Something fresh and elegant for work, a bit woody, with a light touch of flowers.',
       },
       {
         key: 'avoid',
@@ -68,6 +63,8 @@ export const STEPS: Step[] = [
     title: 'Taste',
     questions: [
       { key: 'families', kind: 'multi', title: 'Preferred olfactory families', options: FAMILIES },
+      { key: 'notesLiked', kind: 'multi', title: 'Notes you love', options: POPULAR_NOTES },
+      { key: 'notesAvoided', kind: 'multi', title: 'Notes you cannot stand', options: DISLIKE_CANDIDATES },
       { key: 'emotions', kind: 'multi', title: 'How should it make you feel?', options: EMOTIONS },
       {
         key: 'emotionText',
@@ -96,9 +93,10 @@ export const STEPS: Step[] = [
     questions: [
       { key: 'occasion', kind: 'single', title: 'Main occasion', options: OCCASIONS },
       { key: 'seasons', kind: 'multi', title: 'Seasons', options: SEASONS },
+      { key: 'gender', kind: 'single', title: 'For whom?', options: GENDERS },
       { key: 'intensity', kind: 'likert', title: 'Intensity', scale: ['Skin scent', 'Very strong'] },
       { key: 'longevity', kind: 'likert', title: 'Longevity', scale: ['A few hours', 'All day'] },
-      { key: 'budgetMax', kind: 'budget', title: 'Max budget (€)' },
+      { key: 'budgetMax', kind: 'budget', title: 'Max budget ($ per 100 ml)' },
     ],
   },
 ]
@@ -106,6 +104,9 @@ export const STEPS: Step[] = [
 export const EMPTY_ANSWERS: Answers = {
   description: '',
   families: [],
+  notesLiked: [],
+  notesAvoided: [],
+  gender: null,
   emotions: [],
   emotionText: '',
   occasion: null,

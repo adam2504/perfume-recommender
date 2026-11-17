@@ -1,9 +1,45 @@
 # data/
 
-Owner: dataset teammate.
+Reference perfume dataset. **Built by Valentine Mellone** (team repo `nlp-parfums`, imported
+on 17/11/2026), from the Hugging Face dataset
+[MrBob23/perfume-description](https://huggingface.co/datasets/MrBob23/perfume-description)
+(scraped from Fragrantica, licence **CC-BY-4.0**). Language of the project: **English**.
 
-Reference perfume dataset (~255 rows). Suggested columns (from the brief):
-`PerfumeID | Family | Name | OlfactoryNotes | Description | Occasion | Keywords`, plus `Price`, `Seasons`, `Intensity`.
+How it was built (cleaning, families, seasons, prices) is in
+`notebooks/01_dataset_valentine.ipynb` (comments in French). The notebook reads the raw file
+`data/raw/perfume_metadata.csv`, which stays in Valentine's repo (not copied here).
 
-Vocabulary for `Family`, `Occasion`, `Seasons` must match the UI options in
-`web/src/questionnaire/questions.ts`. Agree on it before freezing either side.
+## `perfumes.csv`: 255 perfumes
+
+| Column | Content |
+|---|---|
+| `perfume_id`, `name`, `brand`, `gender` | Identity. gender: `for women` / `for men` / `unisex` |
+| `family`, `family_2` | Main and second olfactive family (9 families, below) |
+| `accords_list` | Fragrantica accords, `; `-separated (64 different accords) |
+| `top_notes`, `middle_notes`, `base_notes` | Notes, `; `-separated (415 different notes) |
+| `description_clean` | Description without non-smell sentences (launch date, bottle, perfumer) |
+| `profile_text` | Text given to SBERT: description + family + accords + notes (~143 words) |
+| `seasons` | `spring` / `summer` / `fall` / `winter` (several possible) |
+| `time_of_day` | `day` / `night` |
+| `occasion` | `office` / `evening` / `casual` / `summer` / `cozy winter` |
+| `intensity` | `light` / `moderate` / `strong` |
+| `price_per_100ml_usd` | Real US retail price for 100 ml. **182 perfumes**, empty for the other 73 |
+| `price_tier` | `budget` (< $80) / `mid-range` ($80–200) / `luxury` (> $200). All 255 (estimated from the brand when no price) |
+| `price_source`, `source_url` | Where the price comes from (`retail sure`, `check`, …) |
+| `keywords`, `url` | Accords + notes, Fragrantica page |
+
+**The 9 families** (count): Gourmand 70, Citrus & Fresh 56, Amber & Spicy 40, Floral 38,
+Woody 18, Aquatic 11, Fruity 11, Aromatic 6, Leather & Smoky 5.
+
+## `prices/prix_us.csv`
+
+Detail of each price with its source. Prices marked `check` still need a human check.
+
+## Vocabulary contract
+
+The UI options (`web/src/questionnaire/questions.ts`) and the engine use **exactly these values**.
+The web mock engine reads a JSON copy built by `scripts/build_catalogue.py`:
+
+```bash
+python3 scripts/build_catalogue.py   # data/perfumes.csv -> web/src/data/catalogue.json
+```

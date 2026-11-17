@@ -204,7 +204,7 @@ export function Composer(props: Props) {
         <textarea
           ref={textareaRef}
           aria-label="Describe the perfume you want"
-          placeholder="Something fresh for summer, not too sweet, under 80 €"
+          placeholder="Something fresh for summer, not too sweet, under $150"
           className={cn(
             TEXT,
             'absolute inset-0 size-full resize-none overflow-hidden bg-transparent text-transparent caret-foreground outline-none placeholder:text-muted-foreground selection:bg-primary/15',

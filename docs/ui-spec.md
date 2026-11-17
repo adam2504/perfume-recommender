@@ -9,7 +9,7 @@ Hover one: a small read-only card shows how it was read ("Season · summer · ru
 "Scent family · woody · similarity 0.82") and "Remove from the search" for false positives.
 Removed words are struck through. To change a reading, the user edits the text.
 Above the box, a read-only line summarises the whole reading: "Searching for a fresh scent,
-for summer, under 80 €, no gourmand". No chip row: each thing is said once, where you act on it.
+for summer, under $150, no sweet". No chip row: each thing is said once, where you act on it.
 "Engine details" lists the same readings for keyboard/touch users and for the demo (all scores).
 
 Our output is always the top 3, so unlike the demo there is no "what do you want back" choice.

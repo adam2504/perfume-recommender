@@ -1,4 +1,23 @@
-# API contract: UI <-> engine (v3.2)
+# API contract: UI <-> engine (v4)
+
+Project language: **English**. All values below are the reference dataset's values
+(`data/perfumes.csv`, see `data/README.md`). The UI options use exactly these.
+
+## Vocabulary (v4)
+
+| Field | Values |
+|---|---|
+| families | `Citrus & Fresh`, `Aquatic`, `Floral`, `Fruity`, `Gourmand`, `Amber & Spicy`, `Woody`, `Aromatic`, `Leather & Smoky` |
+| accords / notes | the 64 accords and 415 notes of the dataset (`accords_list`, `*_notes`) |
+| seasons | `spring`, `summer`, `fall`, `winter` (the word "autumn" is read as `fall`) |
+| occasion | `office`, `casual`, `evening`, `cozy winter` (dataset's `summer` occasion = the season) |
+| intensity | `light`, `moderate`, `strong` (questionnaire Likert 1-2 / 3 / 4-5) |
+| gender | `for women`, `for men`, `unisex` |
+| budget | **US$ per 100 ml**. Perfumes without a price use their `price_tier` (budget < $80, mid-range $80-200, luxury > $200) |
+
+`answers` gains `notesLiked`, `notesAvoided` (note names) and `gender`.
+Reading types gain `note` (a dataset note, e.g. "bergamot") and `intensity` ("light", "strong").
+`Recommendation` gains `priceTier`. "As a gift" is a reading of type `audience` (value `gift`), not an occasion.
 
 The TypeScript mirror is `web/src/types.ts`, and a working fake is `web/src/api/mock.ts`.
 Change all three together. Scores are floats in [0, 1]. A `span` is a character range
@@ -13,7 +32,7 @@ and one sentence summarising the whole reading.
 Request
 ```json
 {
-  "text": "Something fresh for summer, not too sweet, under 80€",
+  "text": "Something fresh for summer, not too sweet, under $150",
   "answers": { "...": "same object as /recommend" },
   "removed": ["avoid:gourmand"]
 }
@@ -26,7 +45,7 @@ Request
 Response
 ```json
 {
-  "reading": "a fresh scent, for summer, under 80 €, no gourmand",
+  "reading": "a fresh scent, for summer, under $150, no sweet",
   "openQuestion": "what kind of fresh?",
   "chips": [
     { "id": "season:summer", "type": "season", "label": "summer", "value": "summer",
@@ -74,7 +93,7 @@ The Refine questionnaire does not keep its own copy of these 3 fields. It shows 
 read in the text (readings of type `season`, `occasion`, `budget`) and writes changes back into the
 sentence (`web/src/lib/textFields.ts`): it replaces the phrase that holds the field, or appends one.
 Phrases written by the UI, which the engine must read back:
-`for spring and summer`, `for work`, `for the evening`, `as a gift`, `for sport`, `under 90€`.
+`for spring and summer`, `for work`, `for every day`, `for the evening`, `for cozy days`, `under $150`, `no budget limit`.
 So `answers.seasons`, `answers.occasion` and `answers.budgetMax` stay empty in normal use.
 
 ### Blank options carry the words to write: the text is the source of truth
@@ -114,7 +133,7 @@ Request
 Response
 ```json
 {
-  "profileSummary": "Searched for: a citrus gift scent, under 80 €, no gourmand.",
+  "profileSummary": "Searched for: a citrus gift scent, under $150, no sweet.",
   "catalogueSize": 255,
   "results": [
     {

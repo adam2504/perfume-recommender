@@ -1,10 +1,14 @@
-// MOCK engine, so the UI can be built before the real one exists.
-// Everything here is fake example data and naive keyword matching, NOT the real NLP.
-// The real engine (embeddings + cosine similarity) replaces this behind the same contract.
+// MOCK engine, so the UI works before the Python engine exists.
+// It runs on the REAL dataset (255 perfumes, data/perfumes.csv -> src/data/catalogue.json) and
+// its real vocabulary (64 accords, 415 notes, 9 families), but the "NLP" is keyword matching:
+// the similarity scores are fake. The real engine (SBERT + cosine) replaces this behind the
+// same contract (docs/api-contract.md).
 
+import { BUDGET_OPTIONS, FAMILY_INFO, OCCASION_INFO, SEASONS, likertToIntensity } from '@/lib/vocab'
 import type {
   Answers,
   Blank,
+  BlankOption,
   Chip,
   InterpretRequest,
   InterpretResponse,
@@ -14,143 +18,179 @@ import type {
   Span,
 } from '../types'
 
-// ---------- Fake catalogue (example data, fictional perfumes) ----------
+// ---------- Catalogue (loaded once, on first use, so the first page load stays small) ----------
 
-interface MockPerfume {
+interface Perfume {
   id: string
   name: string
   brand: string
+  gender: string
   family: string
-  price: number
+  family2: string | null
+  accords: string[] // strongest first
   notes: string[]
-  emotions: string[]
-  occasion: string
+  description: string
   seasons: string[]
-  intensity: number // 1..5
+  time: string[]
+  occasion: string[]
+  intensity: string
+  price: number | null // US$ / 100 ml
+  tier: string
+}
+interface Catalogue {
+  vocab: { families: string[]; accords: Record<string, string | null>; notes: string[] }
+  perfumes: Perfume[]
 }
 
-const CATALOGUE: MockPerfume[] = [
-  { id: 'm1', name: 'Mock Office Citrus', brand: 'Example House', family: 'citrus', price: 65,
-    notes: ['bergamot', 'lemon', 'neroli', 'cedar'], emotions: ['energetic', 'confident'],
-    occasion: 'daily / work', seasons: ['spring', 'summer'], intensity: 2 },
-  { id: 'm2', name: 'Mock Velvet Night', brand: 'Example House', family: 'amber', price: 120,
-    notes: ['vanilla', 'amber', 'tonka', 'patchouli'], emotions: ['seductive', 'mysterious'],
-    occasion: 'evening / date', seasons: ['autumn', 'winter'], intensity: 5 },
-  { id: 'm3', name: 'Mock Quiet Woods', brand: 'Sample Atelier', family: 'woody', price: 90,
-    notes: ['cedar', 'vetiver', 'iris', 'musk'], emotions: ['elegant', 'calm'],
-    occasion: 'daily / work', seasons: ['autumn', 'spring'], intensity: 3 },
-  { id: 'm4', name: 'Mock Sea Breeze', brand: 'Sample Atelier', family: 'aquatic', price: 55,
-    notes: ['sea salt', 'grapefruit', 'mint', 'ambergris'], emotions: ['joyful', 'energetic'],
-    occasion: 'sport / casual', seasons: ['summer'], intensity: 2 },
-  { id: 'm5', name: 'Mock White Petals', brand: 'Demo Parfums', family: 'floral', price: 80,
-    notes: ['jasmine', 'peony', 'pear', 'white musk'], emotions: ['elegant', 'joyful'],
-    occasion: 'gift', seasons: ['spring', 'summer'], intensity: 3 },
-  { id: 'm6', name: 'Mock Cocoa Fire', brand: 'Demo Parfums', family: 'gourmand', price: 70,
-    notes: ['cocoa', 'caramel', 'vanilla', 'cinnamon'], emotions: ['cozy', 'seductive'],
-    occasion: 'evening / date', seasons: ['winter'], intensity: 4 },
-  { id: 'm7', name: 'Mock Green Garden', brand: 'Sample Atelier', family: 'green', price: 75,
-    notes: ['fig leaf', 'galbanum', 'tomato leaf', 'vetiver'], emotions: ['calm', 'joyful'],
-    occasion: 'daily / work', seasons: ['spring', 'summer'], intensity: 2 },
-  { id: 'm8', name: 'Mock Clean Linen', brand: 'Example House', family: 'musky', price: 48,
-    notes: ['aldehydes', 'white musk', 'cotton flower', 'iris'], emotions: ['calm', 'elegant'],
-    occasion: 'gift', seasons: ['spring', 'summer', 'autumn'], intensity: 1 },
-]
+let catalogue: Promise<Catalogue> | null = null
+const load = () => (catalogue ??= import('../data/catalogue.json').then((m) => m.default as unknown as Catalogue))
 
-// ---------- Tiny "NLP" lexicons (stand-ins for embeddings) ----------
+// ---------- Lexicon: which words of the sentence become readings ----------
 
-/** word in the text -> accord. Fake similarity score per accord. */
-const ACCORD_WORDS: Record<string, string> = {
-  citrus: 'citrus', citrusy: 'citrus', lemon: 'citrus', bergamot: 'citrus', orange: 'citrus',
-  woody: 'woody', boisé: 'woody', wood: 'woody', cedar: 'woody',
-  floral: 'floral', flower: 'floral', florales: 'floral', rose: 'floral', jasmine: 'floral',
-  sea: 'aquatic', ocean: 'aquatic', aquatic: 'aquatic', marine: 'aquatic',
-  vanilla: 'gourmand', sweet: 'gourmand', sucré: 'gourmand', chocolate: 'gourmand',
-  spicy: 'amber', amber: 'amber', musk: 'musky', musky: 'musky', clean: 'musky', green: 'green',
+/** Everyday words -> dataset accord. (Exact accord and note names are matched directly.) */
+const ALIASES: Record<string, string> = {
+  citrusy: 'citrus', lemony: 'citrus', zesty: 'citrus',
+  flowery: 'floral', flower: 'floral', flowers: 'floral',
+  fruit: 'fruity', fruits: 'fruity',
+  spice: 'warm spicy', spices: 'warm spicy', spicy: 'warm spicy',
+  sugary: 'sweet', smoke: 'smoky', leathery: 'leather',
+  wood: 'woody', woods: 'woody',
+  sea: 'aquatic', ocean: 'aquatic', beach: 'aquatic',
+  herbs: 'herbal', herby: 'herbal', earth: 'earthy', powder: 'powdery',
+  clean: 'soapy', soap: 'soapy', creamy: 'lactonic', milky: 'lactonic', boozy: 'alcohol',
 }
 
 /**
  * Vague words: the engine cannot rank on them alone, so it asks "what kind of X?".
- * Options map to accords (the value is what the engine will use).
+ * value = accord the answer means, text = word written before the vague word ("citrusy fresh").
  */
 const VAGUE_WORDS: Record<string, Pick<Blank, 'question' | 'options'>> = {
   fresh: {
     question: 'What kind of fresh?',
     options: [
       { label: 'Citrus', value: 'citrus', hint: 'lemon, bergamot, grapefruit', text: 'citrusy' },
-      { label: 'Aquatic', value: 'aquatic', hint: 'sea breeze, salt, ozone', text: 'aquatic' },
-      { label: 'Green', value: 'green', hint: 'cut grass, leaves, fig', text: 'green' },
-      { label: 'Clean and airy', value: 'musky', hint: 'soap, linen, white musk', text: 'clean' },
+      { label: 'Sea & clean water', value: 'aquatic', hint: FAMILY_INFO.Aquatic.examples, text: 'aquatic' },
+      { label: 'Herbs & lavender', value: 'herbal', hint: FAMILY_INFO.Aromatic.examples, text: 'herbal' },
+      { label: 'Clean and soapy', value: 'soapy', hint: 'soap, linen, white musk', text: 'clean' },
     ],
   },
   warm: {
     question: 'What kind of warm?',
     options: [
-      { label: 'Spicy amber', value: 'amber', hint: 'cinnamon, amber, resin', text: 'spicy' },
-      { label: 'Woody', value: 'woody', hint: 'sandalwood, cedar', text: 'woody' },
-      { label: 'Sweet', value: 'gourmand', hint: 'vanilla, tonka, caramel', text: 'sweet' },
+      { label: 'Warm & spicy', value: 'warm spicy', hint: FAMILY_INFO['Amber & Spicy'].examples, text: 'spicy' },
+      { label: 'Woody', value: 'woody', hint: FAMILY_INFO.Woody.examples, text: 'woody' },
+      { label: 'Sweet & edible', value: 'sweet', hint: FAMILY_INFO.Gourmand.examples, text: 'sweet' },
     ],
   },
   elegant: {
     question: 'Elegant how?',
     options: [
-      { label: 'Powdery floral', value: 'floral', hint: 'iris, violet, rose', text: 'floral' },
-      { label: 'Refined woods', value: 'woody', hint: 'vetiver, cedar', text: 'woody' },
-      { label: 'Clean musk', value: 'musky', hint: 'white musk, aldehydes', text: 'musky' },
+      { label: 'Flowers', value: 'floral', hint: FAMILY_INFO.Floral.examples, text: 'floral' },
+      { label: 'Refined woods', value: 'woody', hint: 'vetiver, cedar, sandalwood', text: 'woody' },
+      { label: 'Soft & powdery', value: 'powdery', hint: 'iris, violet, makeup powder', text: 'powdery' },
     ],
   },
 }
-VAGUE_WORDS.frais = VAGUE_WORDS.fresh
 
-/** Phrases that put the following word in the "avoid" list. */
-const NEGATIONS = /\b(?:not too|not|no|without|pas trop|sans)\s+(\w+)/gi
-
+const SEASON_WORDS: Record<string, string> = { spring: 'spring', summer: 'summer', fall: 'fall', autumn: 'fall', winter: 'winter' }
 const OCCASION_WORDS: Record<string, string> = {
-  office: 'daily / work', work: 'daily / work', everyday: 'daily / work', bureau: 'daily / work',
-  evening: 'evening / date', date: 'evening / date', night: 'evening / date', soirée: 'evening / date',
-  gift: 'gift', cadeau: 'gift', sport: 'sport / casual', gym: 'sport / casual',
+  office: 'office', work: 'office', school: 'office', job: 'office',
+  everyday: 'casual', 'every day': 'casual', daily: 'casual', weekend: 'casual', weekends: 'casual', casual: 'casual',
+  evening: 'evening', evenings: 'evening', night: 'evening', nights: 'evening', date: 'evening', party: 'evening', dinner: 'evening',
+  cozy: 'cozy winter', cosy: 'cozy winter',
 }
-/** Occasion value -> natural phrase for the reading sentence. */
+/** Occasion -> phrase in the reading sentence AND appended by "+ occasion" (same as lib/textFields). */
 const OCCASION_PHRASE: Record<string, string> = {
-  'daily / work': 'for every day', 'evening / date': 'for the evening', 'sport / casual': 'for sport',
+  office: 'for work', casual: 'for every day', evening: 'for the evening', 'cozy winter': 'for cozy days',
 }
-const AUDIENCE_WORDS: Record<string, string> = {
-  girlfriend: 'For her', wife: 'For her', her: 'For her', mother: 'For her', sister: 'For her',
-  boyfriend: 'For him', husband: 'For him', him: 'For him', father: 'For him', brother: 'For him',
+const GENDER_WORDS: Record<string, string> = {
+  her: 'for women', woman: 'for women', women: 'for women', girlfriend: 'for women', wife: 'for women',
+  mother: 'for women', mom: 'for women', sister: 'for women', feminine: 'for women',
+  him: 'for men', man: 'for men', men: 'for men', boyfriend: 'for men', husband: 'for men',
+  father: 'for men', dad: 'for men', brother: 'for men', masculine: 'for men',
+  unisex: 'unisex', anyone: 'unisex', everyone: 'unisex',
 }
-const SEASONS = ['spring', 'summer', 'autumn', 'winter']
+const GENDER_LABEL: Record<string, string> = { 'for women': 'For her', 'for men': 'For him', unisex: 'Unisex' }
+const INTENSITY_WORDS: Record<string, string> = {
+  light: 'light', subtle: 'light', soft: 'light', discreet: 'light', delicate: 'light', 'skin scent': 'light',
+  moderate: 'moderate', medium: 'moderate',
+  strong: 'strong', intense: 'strong', powerful: 'strong', bold: 'strong', loud: 'strong', heavy: 'strong',
+}
+/** Feelings of the questionnaire -> accords that usually carry them (for the "emotion" score). */
+const EMOTION_ACCORDS: Record<string, string[]> = {
+  confident: ['woody', 'leather', 'amber', 'aromatic'],
+  elegant: ['floral', 'powdery', 'iris', 'white floral'],
+  calm: ['lavender', 'herbal', 'aquatic', 'soapy'],
+  joyful: ['citrus', 'fruity', 'tropical'],
+  seductive: ['amber', 'vanilla', 'sweet', 'animalic'],
+  energetic: ['citrus', 'fresh spicy', 'fresh', 'green'],
+  cozy: ['vanilla', 'warm spicy', 'caramel', 'sweet'],
+  mysterious: ['smoky', 'oud', 'incense', 'animalic', 'patchouli'],
+}
+
+/** Phrases that put what follows in the "avoid" list ("not too sweet", "no vanilla", "hate oud"). */
+const NEGATION = /\b(?:not too|not|no|without|avoid|hate|nothing)\s+/giu
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+// No '-' in the set: with the 'u' flag, an escaped hyphen outside a [class] is invalid.
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-/** Every whole-word occurrence of the lexicon in the text, with its character range. */
-function findWords(text: string, words: string[]): { word: string; span: Span }[] {
-  const out: { word: string; span: Span }[] = []
-  for (const w of words) {
-    const re = new RegExp(`(?<![\\p{L}])${w}(?![\\p{L}])`, 'giu')
-    for (const m of text.matchAll(re)) out.push({ word: w, span: [m.index, m.index + m[0].length] })
+/** Deterministic fake "similarity" in [lo, hi] (the real engine computes a cosine). */
+const fakeScore = (s: string, lo: number, hi: number) => {
+  let h = 0
+  for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 997
+  return Math.round((lo + (h / 997) * (hi - lo)) * 100) / 100
+}
+
+type Entry = { phrase: string; kind: 'accord' | 'note'; target: string; exact: boolean }
+
+/** All recognisable phrases, longest first (so "orange blossom" wins over "orange"). */
+let entries: Entry[] | null = null
+function lexicon(cat: Catalogue): Entry[] {
+  if (entries) return entries
+  const accords = Object.keys(cat.vocab.accords)
+  const list: Entry[] = [
+    ...accords.map((a) => ({ phrase: a, kind: 'accord' as const, target: a, exact: true })),
+    ...Object.entries(ALIASES).map(([w, a]) => ({ phrase: w, kind: 'accord' as const, target: a, exact: false })),
+    ...cat.vocab.notes
+      .filter((n) => n.length >= 3 && !accords.includes(n) && !(n in ALIASES))
+      .map((n) => ({ phrase: n, kind: 'note' as const, target: n, exact: true })),
+  ]
+  entries = list.sort((a, b) => b.phrase.length - a.phrase.length)
+  return entries
+}
+
+/** Whole-phrase matches of `phrases` in the text, longest first, never overlapping `taken`. */
+function findPhrases<T extends { phrase: string }>(text: string, items: T[], taken: Span[]): { item: T; span: Span }[] {
+  const out: { item: T; span: Span }[] = []
+  for (const item of items) {
+    const re = new RegExp(`(?<![\\p{L}-])${escape(item.phrase)}(?![\\p{L}-])`, 'giu')
+    for (const m of text.matchAll(re)) {
+      const span: Span = [m.index, m.index + m[0].length]
+      if (taken.some((t) => span[0] < t[1] && t[0] < span[1])) continue
+      taken.push(span)
+      out.push({ item, span })
+    }
   }
   return out.sort((a, b) => a.span[0] - b.span[0])
 }
-
-const inside = (s: Span, ranges: Span[]) => ranges.some((r) => s[0] >= r[0] && s[1] <= r[1])
+const dict = (d: Record<string, string>) => Object.entries(d).map(([phrase, value]) => ({ phrase, value }))
+  .sort((a, b) => b.phrase.length - a.phrase.length)
 
 // ---------- Blanks for questionnaire fields that are still empty ----------
 
-/** Occasion value -> phrase appended by the "+ occasion" token (must be readable by OCCASION_WORDS). */
-const OCCASION_PHRASES: Record<string, string> = {
-  'daily / work': 'for work', 'evening / date': 'for the evening', gift: 'as a gift', 'sport / casual': 'for sport',
-}
-
 const FIELD_BLANKS: Record<'budgetMax' | 'occasion' | 'seasons', Omit<Blank, 'id' | 'span' | 'word'>> = {
   budgetMax: {
-    key: 'budgetMax', label: 'Budget', question: 'Budget up to…',
+    key: 'budgetMax', label: 'Budget', question: 'Budget up to… ($ per 100 ml)',
     options: [
-      { label: '≤ 50 €', value: 50, text: 'under 50€' }, { label: '≤ 80 €', value: 80, text: 'under 80€' },
-      { label: '≤ 120 €', value: 120, text: 'under 120€' }, { label: 'No limit', value: null, text: 'no budget limit' },
+      ...BUDGET_OPTIONS.map((v): BlankOption => ({ label: `≤ $${v}`, value: v, text: `under $${v}` })),
+      { label: 'No limit', value: null, text: 'no budget limit' },
     ],
   },
   occasion: {
     key: 'occasion', label: 'Occasion', question: 'Mostly for…',
-    options: Object.entries(OCCASION_PHRASES).map(([o, text]) => ({ label: o, value: o, text })),
+    options: Object.entries(OCCASION_INFO).map(([o, hint]) => ({ label: o, value: o, hint, text: OCCASION_PHRASE[o] })),
   },
   seasons: {
     key: 'seasons', label: 'Season', question: 'Worn in…',
@@ -161,83 +201,92 @@ const FIELD_BLANKS: Record<'budgetMax' | 'occasion' | 'seasons', Omit<Blank, 'id
 // ---------- POST /interpret ----------
 
 export async function mockInterpret({ text, answers, removed }: InterpretRequest): Promise<InterpretResponse> {
-  await sleep(120) // simulate network latency so loading states are visible
+  const [cat] = await Promise.all([load(), sleep(120)]) // latency so loading states are visible
+  const lex = lexicon(cat)
   const chips: Chip[] = []
   const blanks: Blank[] = []
+  const taken: Span[] = [] // ranges already read, so one word gives one reading
   const word = (span: Span) => text.slice(span[0], span[1])
+  const familyOf = (accord: string) => cat.vocab.accords[accord] ?? null
 
-  // 1. Negations first: "not too sweet" -> avoid reading. Words inside are not read as wishes.
-  const negRanges: Span[] = []
-  for (const m of text.matchAll(NEGATIONS)) {
-    if (/^(budget|limit)$/i.test(m[1])) continue // "no budget limit" is a budget, not something to avoid
+  // 1. Budget first ("no budget limit" must not be read as a negation).
+  const noLimit = /no budget limit|any budget|price doesn'?t matter/i.exec(text)
+  const budget = noLimit ? null
+    : /(?:under|below|less than|max|up to)\s*\$?\s*(\d{2,4})\s*(?:\$|usd|dollars?|€|eur|euros?)?|\$\s*(\d{2,4})|(\d{2,4})\s*(?:\$|usd|dollars?|€|eur|euros?)/i.exec(text)
+  if (noLimit || budget) {
+    const m = (noLimit ?? budget)!
     const span: Span = [m.index, m.index + m[0].length]
-    negRanges.push(span)
-    const target = ACCORD_WORDS[m[1].toLowerCase()] ?? m[1].toLowerCase()
-    chips.push({ id: `avoid:${target}`, type: 'avoid', label: `No ${target}`, value: target, score: null,
+    taken.push(span)
+    const v = noLimit ? null : answers.budgetMax ?? Number(budget![1] ?? budget![2] ?? budget![3])
+    chips.push({ id: 'budget', type: 'budget', label: v == null ? 'No limit' : `≤ $${v} / 100 ml`, value: v ?? 'none',
+      score: null, source: 'rule', span, word: word(span) })
+  }
+
+  // 2. Negations: "not too sweet", "no vanilla", "hate oud" -> avoid readings (accord or note).
+  for (const m of text.matchAll(NEGATION)) {
+    const after = text.slice(m.index + m[0].length)
+    const hit = lex.find((e) => new RegExp(`^${escape(e.phrase)}(?![\\p{L}-])`, 'iu').test(after))
+    if (!hit) continue
+    const span: Span = [m.index, m.index + m[0].length + hit.phrase.length]
+    if (taken.some((t) => span[0] < t[1] && t[0] < span[1])) continue
+    taken.push(span)
+    chips.push({ id: `avoid:${hit.target}`, type: 'avoid', label: `No ${hit.target}`, value: hit.target, score: null,
       source: 'rule', span, word: word(span) })
   }
 
-  // 2. Vague words -> a blank, unless the user already clarified (or skipped) them.
-  for (const { word: w, span } of findWords(text, Object.keys(VAGUE_WORDS))) {
-    if (inside(span, negRanges)) continue
-    // Already clarified IN THE TEXT: an accord word right before it ("aquatic fresh").
-    const before = /(\p{L}+)[\s,]*$/u.exec(text.slice(0, span[0]))?.[1].toLowerCase()
-    if (before && before in ACCORD_WORDS) continue
-    const key = w.toLowerCase()
+  // 3. Vague words -> a question, unless already clarified (an accord word right before it, or skipped).
+  for (const { item, span } of findPhrases(text, Object.keys(VAGUE_WORDS).map((phrase) => ({ phrase })), taken)) {
+    const key = item.phrase
+    const before = /([\p{L}-]+)[\s,]*$/u.exec(text.slice(0, span[0]))?.[1].toLowerCase()
+    const clarifiedInText = !!before && (before in ALIASES || before in cat.vocab.accords)
+    if (clarifiedInText) continue
     if (key in answers.clarifications) {
       const v = answers.clarifications[key]
-      if (v) chips.push({ id: `clarify:${key}`, type: 'accord', label: v, value: v, score: 0.9,
-        source: 'embedding', span, word: word(span) })
+      if (v) chips.push({ id: `clarify:${key}`, type: 'accord', label: `${v} (${familyOf(v) ?? 'texture'})`, value: v,
+        score: 0.9, source: 'embedding', span, word: word(span) })
       continue
     }
     blanks.push({ id: `clarify:${key}`, key: 'clarify', label: `Kind of ${key}`, word: key, span, ...VAGUE_WORDS[key] })
   }
 
-  // 3. Accord words -> "embedding" readings (fake cosine score, deterministic).
-  //    A family the user picked for this word (clarifications) replaces the automatic one.
-  for (const { word: w, span } of findWords(text, Object.keys(ACCORD_WORDS))) {
-    if (inside(span, negRanges)) continue
-    const auto = ACCORD_WORDS[w]
-    const chosen = answers.clarifications[w]
-    const v = chosen ?? auto
-    chips.push({ id: `accord:${w}`, type: 'accord', label: v, value: v,
-      score: chosen ? 1 : Math.round((0.62 + (auto.length % 5) * 0.06) * 100) / 100,
-      source: 'embedding', span, word: word(span) })
+  // 4. Accords and notes from the dataset -> "embedding" readings (fake similarity).
+  for (const { item, span } of findPhrases(text, lex, taken)) {
+    const fam = item.kind === 'accord' ? familyOf(item.target) : null
+    chips.push({
+      id: `${item.kind}:${item.target}:${span[0]}`,
+      type: item.kind,
+      label: item.kind === 'accord' ? `${item.target}${fam ? ` (${fam})` : ''}` : item.target,
+      value: item.target,
+      score: item.exact ? fakeScore(item.target, 0.86, 0.97) : fakeScore(item.target, 0.7, 0.84),
+      source: 'embedding', span, word: word(span),
+    })
   }
 
-  // 4. Rule readings. An answer given explicitly (questionnaire, blank, popover) beats the text.
-  for (const { word: w, span } of findWords(text, Object.keys(OCCASION_WORDS))) {
-    const v = answers.occasion ?? OCCASION_WORDS[w]
-    chips.push({ id: `occasion:${w}`, type: 'occasion', label: v, value: v, score: null, source: 'rule',
-      span, word: word(span) })
+  // 5. Rule readings: season, occasion, gender, gift, intensity.
+  for (const { item, span } of findPhrases(text, dict(SEASON_WORDS), taken)) {
+    const v = item.value
+    chips.push({ id: `season:${v}`, type: 'season', label: v, value: v, score: null, source: 'rule', span, word: word(span) })
   }
-  for (const { word: w, span } of findWords(text, Object.keys(AUDIENCE_WORDS))) {
-    const v = AUDIENCE_WORDS[w]
-    chips.push({ id: `audience:${w}`, type: 'audience', label: v, value: v, score: null, source: 'rule',
-      span, word: word(span) })
+  for (const { item, span } of findPhrases(text, dict(OCCASION_WORDS), taken)) {
+    const v = answers.occasion ?? item.value
+    chips.push({ id: `occasion:${span[0]}`, type: 'occasion', label: v, value: v, score: null, source: 'rule', span, word: word(span) })
   }
-  for (const { word: w, span } of findWords(text, SEASONS)) {
-    const v = answers.seasons[0] ?? w
-    chips.push({ id: `season:${w}`, type: 'season', label: v, value: v, score: null, source: 'rule',
-      span, word: word(span) })
+  for (const { span } of findPhrases(text, [{ phrase: 'gift' }, { phrase: 'present' }], taken)) {
+    chips.push({ id: 'gift', type: 'audience', label: 'As a gift', value: 'gift', score: null, source: 'rule', span, word: word(span) })
   }
-  const noLimit = /no budget limit|any budget|sans limite/i.exec(text)
-  if (noLimit) {
-    const span: Span = [noLimit.index, noLimit.index + noLimit[0].length]
-    chips.push({ id: 'budget', type: 'budget', label: 'No limit', value: 'none', score: null, source: 'rule',
-      span, word: word(span) })
+  for (const { item, span } of findPhrases(text, dict(GENDER_WORDS), taken)) {
+    chips.push({ id: `gender:${span[0]}`, type: 'audience', label: GENDER_LABEL[item.value], value: item.value,
+      score: null, source: 'rule', span, word: word(span) })
   }
-  const budget = noLimit ? null : /(?:under|below|moins de|max|up to)\s*(\d{2,4})\s*(?:€|eur|euros)?|(\d{2,4})\s*(?:€|eur|euros)/i.exec(text)
-  if (budget) {
-    const v = answers.budgetMax ?? Number(budget[1] ?? budget[2])
-    const span: Span = [budget.index, budget.index + budget[0].length]
-    chips.push({ id: 'budget', type: 'budget', label: `≤ ${v} €`, value: v, score: null, source: 'rule',
-      span, word: word(span) })
+  for (const { item, span } of findPhrases(text, dict(INTENSITY_WORDS), taken)) {
+    chips.push({ id: `intensity:${span[0]}`, type: 'intensity', label: item.value, value: item.value,
+      score: null, source: 'rule', span, word: word(span) })
   }
 
+  chips.sort((a, b) => a.span![0] - b.span![0])
   const kept = chips.filter((c) => !removed.includes(c.id))
 
-  // 5. Missing context -> field blanks ("+ budget" tokens). Only once the text says something.
+  // 6. Missing context -> field blanks ("+ budget" tokens). Only once the text says something.
   if (text.trim().length >= 12) {
     const has = (t: string) => kept.some((c) => c.type === t)
     if (answers.budgetMax == null && !has('budget') && !('budgetMax' in answers.clarifications))
@@ -257,106 +306,152 @@ export async function mockInterpret({ text, answers, removed }: InterpretRequest
   }
 }
 
+/** Everything the search asks for, merged from the readings (text) and the questionnaire. */
+function profile(kept: Chip[], a: Answers) {
+  const values = (t: string) => kept.filter((c) => c.type === t).map((c) => String(c.value))
+  const audience = values('audience')
+  const intensityText = values('intensity')[0]
+  const budgetChip = kept.find((c) => c.type === 'budget')?.value
+  return {
+    accords: new Set([...values('accord'), ...Object.values(a.clarifications).filter((v): v is string => !!v)]),
+    notes: new Set([...values('note'), ...a.notesLiked]),
+    families: new Set(a.families),
+    avoid: new Set([...values('avoid'), ...a.notesAvoided]),
+    seasons: a.seasons.length ? a.seasons : [...new Set(values('season'))],
+    occasion: a.occasion ?? values('occasion')[0] ?? null,
+    gender: a.gender ?? audience.find((v) => v !== 'gift') ?? null,
+    gift: audience.includes('gift'),
+    intensity: a.intensity ? likertToIntensity(a.intensity) : intensityText ?? null,
+    budget: a.budgetMax ?? (typeof budgetChip === 'number' ? budgetChip : null),
+  }
+}
+
 /**
  * The engine's reading as one sentence, from a template (no LLM):
- * "a fresh, citrus gift scent for her, for summer, under 80 €, no gourmand".
+ * "a light, citrus, woody scent for her with bergamot, for summer, for work, under $150, no sweet".
  * Used for the "Searching for…" line AND the "Searched for: …" summary, so they always match.
  */
 function buildReading(kept: Chip[], a: Answers, openVague: string[] = []): string {
-  const accords = [
-    ...openVague,
-    ...kept.filter((c) => c.type === 'accord').map((c) => String(c.value)),
-    ...a.families,
-  ]
-  const adjectives = [...new Set(accords)].slice(0, 3).join(', ')
-  const occasion = a.occasion ?? (kept.find((c) => c.type === 'occasion')?.value as string | undefined)
-  const audience = kept.find((c) => c.type === 'audience')?.label.toLowerCase()
-  const seasons = a.seasons.length ? a.seasons : kept.filter((c) => c.type === 'season').map((c) => String(c.value))
-  const budgetChip = kept.find((c) => c.type === 'budget')?.value
-  const budget = a.budgetMax ?? (typeof budgetChip === 'number' ? budgetChip : undefined)
-  const avoid = kept.filter((c) => c.type === 'avoid').map((c) => `no ${c.value}`)
-
-  const rest = [adjectives || null, occasion === 'gift' ? 'gift scent' : 'scent', audience ?? null].filter(Boolean).join(' ')
-  const head = `${/^[aeiou]/i.test(rest) ? 'an' : 'a'} ${rest}`
+  const p = profile(kept, a)
+  const adjectives = [p.intensity, ...openVague, ...p.accords, ...[...p.families].map((f) => f.toLowerCase())]
+    .filter(Boolean)
+  const adj = [...new Set(adjectives)].slice(0, 4).join(', ')
+  const who = p.gender === 'for women' ? 'for her' : p.gender === 'for men' ? 'for him' : p.gender === 'unisex' ? 'unisex' : null
+  const rest = [adj || null, p.gift ? 'gift scent' : 'scent', who].filter(Boolean).join(' ')
+  const notes = [...p.notes].slice(0, 3)
   return [
-    head,
-    seasons.length ? `for ${seasons.join(' and ')}` : null,
-    occasion && occasion !== 'gift' ? OCCASION_PHRASE[occasion] ?? `for ${occasion}` : null,
-    budget != null ? `under ${budget} €` : null,
-    ...avoid,
+    `${/^[aeiou]/i.test(rest) ? 'an' : 'a'} ${rest}${notes.length ? ` with ${notes.join(' and ')}` : ''}`,
+    p.seasons.length ? `for ${p.seasons.join(' and ')}` : null,
+    p.occasion ? OCCASION_PHRASE[p.occasion] ?? `for ${p.occasion}` : null,
+    p.budget != null ? `under $${p.budget}` : null,
+    ...[...p.avoid].map((x) => `no ${x}`),
   ].filter(Boolean).join(', ')
 }
 
 // ---------- POST /recommend ----------
 
-/** Share of `wanted` items present in `have`, in [0, 1]. 0.5 when nothing is wanted (neutral). */
-const overlap = (wanted: string[], have: string[]) =>
-  wanted.length === 0 ? 0.5 : wanted.filter((w) => have.includes(w)).length / wanted.length
+const STOP = new Set(['something', 'perfume', 'scent', 'fragrance', 'with', 'that', 'this', 'for', 'and', 'the',
+  'very', 'little', 'bit', 'like', 'want', 'would', 'looking', 'smell', 'smells', 'really', 'quite', 'touch'])
+const tokens = (s: string) => (s.toLowerCase().match(/[\p{L}-]{4,}/gu) ?? []).filter((t) => !STOP.has(t))
+const TIER_FLOOR: Record<string, number> = { budget: 0, 'mid-range': 80, luxury: 200 }
+const LEVEL: Record<string, number> = { light: 0, moderate: 1, strong: 2 }
 
 export async function mockRecommend(req: RecommendRequest): Promise<RecommendResponse> {
-  await sleep(450)
+  const [cat] = await Promise.all([load(), sleep(450)])
   const a = req.answers
-  const words = a.description.toLowerCase()
-  const kept = req.chips.kept
+  const p = profile(req.chips.kept, a)
+  const familyOf = (accord: string) => cat.vocab.accords[accord] ?? null
+  const wantedFamilies = new Set([...p.families, ...[...p.accords].map(familyOf).filter((f): f is string => !!f)])
+  const textTokens = new Set(tokens(a.description))
 
-  // Merge what the text says (kept chips) with what the questionnaire says.
-  const accords = new Set([
-    ...kept.filter((c) => c.type === 'accord').map((c) => String(c.value)),
-    ...Object.values(a.clarifications).filter((v): v is string => !!v),
-  ])
-  const avoid = new Set(kept.filter((c) => c.type === 'avoid').map((c) => String(c.value)))
-  const occasion = a.occasion ?? (kept.find((c) => c.type === 'occasion')?.value as string | undefined)
-  const seasons = a.seasons.length ? a.seasons : kept.filter((c) => c.type === 'season').map((c) => String(c.value))
-  // Budget reading: a number, or 'none' for "no budget limit" (answered, no filter).
-  const budgetChip = kept.find((c) => c.type === 'budget')?.value
-  const maxPrice = a.budgetMax ?? (typeof budgetChip === 'number' ? budgetChip : Infinity)
+  // Hard filters: budget (exact price, or the tier when there is none) and what the user rejects.
+  const affordable = (x: Perfume) =>
+    p.budget == null || (x.price != null ? x.price <= p.budget : (TIER_FLOOR[x.tier] ?? 0) < p.budget)
+  // Rejected: the avoided note is in it, the avoided accord is among its 4 main accords, or one of its
+  // 3 main accords belongs to the same family (no "sweet" also means no vanilla-first perfume).
+  const rejected = (x: Perfume) => [...p.avoid].some((v) => {
+    const fam = familyOf(v)
+    return x.notes.includes(v) || x.accords.slice(0, 4).includes(v) ||
+      (!!fam && x.accords.slice(0, 3).some((acc) => familyOf(acc) === fam))
+  })
+  let pool = cat.perfumes.filter((x) => affordable(x) && !rejected(x))
+  const softAvoid = pool.length < 3 // too strict: keep rejected ones, with a penalty instead
+  if (softAvoid) pool = cat.perfumes.filter(affordable)
 
-  const scored: Recommendation[] = CATALOGUE
-    // Hard constraints: budget, and families the user explicitly rejected.
-    .filter((p) => p.price <= maxPrice && !avoid.has(p.family))
-    .map((p) => {
-      const breakdown = {
-        // Fake "semantic" score: accords understood + notes named in the text.
-        description: Math.min(1, (accords.has(p.family) ? 0.7 : 0.15) +
-          p.notes.filter((n) => words.includes(n)).length * 0.15),
-        family: overlap(a.families, [p.family]),
-        emotion: overlap(a.emotions, p.emotions),
-        occasion: occasion ? Number(occasion === p.occasion) : 0.5,
-        season: overlap(seasons, p.seasons),
-        intensity: a.intensity ? 1 - Math.abs(a.intensity - p.intensity) / 4 : 0.5,
-      }
-      // Weighted sum. The real weights must be justified in the report.
-      const score =
-        0.4 * breakdown.description + 0.15 * breakdown.family + 0.15 * breakdown.emotion +
-        0.1 * breakdown.occasion + 0.1 * breakdown.season + 0.1 * breakdown.intensity
-      const matched = [p.family, ...p.notes].filter((n) => accords.has(n) || words.includes(n) || a.families.includes(n))
-      return {
-        id: p.id, name: p.name, brand: p.brand, family: p.family, price: p.price,
-        score: Math.round(score * 100) / 100, breakdown, matched,
-        explanation: explain(p, accords, occasion, avoid),
-      }
-    })
-    .sort((x, y) => y.score - x.score)
+  const scored = pool.map((x) => {
+    // "Semantic" part (stand-in for SBERT cosine): wanted accords (stronger when listed first),
+    // wanted notes, and words shared between the description and the perfume's text.
+    const accordScore = p.accords.size
+      ? [...p.accords].reduce((s, acc) => {
+          const i = x.accords.indexOf(acc)
+          const fam = familyOf(acc)
+          return s + (i >= 0 ? 1 - i * 0.07 : fam && (fam === x.family || fam === x.family2) ? 0.4 : 0)
+        }, 0) / p.accords.size
+      : 0
+    const noteScore = p.notes.size ? [...p.notes].filter((n) => x.notes.includes(n)).length / p.notes.size : 0
+    const own = new Set(tokens(`${x.description} ${x.accords.join(' ')} ${x.notes.join(' ')}`))
+    const shared = [...textTokens].filter((t) => own.has(t)).length
+    const wordScore = Math.min(1, shared / Math.max(3, textTokens.size * 0.5))
+    const description = p.accords.size || p.notes.size
+      ? Math.min(1, 0.55 * accordScore + 0.3 * noteScore + 0.15 * wordScore + (p.accords.size && !p.notes.size ? 0.3 * accordScore : 0))
+      : 0.2 + 0.6 * wordScore
+
+    const breakdown = {
+      description: Math.round(description * 100) / 100,
+      family: !wantedFamilies.size ? 0.5 : wantedFamilies.has(x.family) ? 1 : x.family2 && wantedFamilies.has(x.family2) ? 0.6 : 0,
+      emotion: !a.emotions.length ? 0.5
+        : a.emotions.filter((e) => (EMOTION_ACCORDS[e] ?? []).some((acc) => x.accords.includes(acc))).length / a.emotions.length,
+      occasion: !p.occasion ? 0.5 : x.occasion.includes(p.occasion) ? 1 : 0,
+      season: !p.seasons.length ? 0.5 : p.seasons.filter((s) => x.seasons.includes(s)).length / p.seasons.length,
+      intensity: !p.intensity ? 0.5 : 1 - Math.abs(LEVEL[p.intensity] - (LEVEL[x.intensity] ?? 1)) / 2,
+    }
+    // Weighted sum. The real weights must be justified in the report.
+    let score = 0.4 * breakdown.description + 0.15 * breakdown.family + 0.15 * breakdown.emotion +
+      0.1 * breakdown.occasion + 0.1 * breakdown.season + 0.1 * breakdown.intensity
+    if (p.gender && p.gender !== 'unisex' && x.gender !== 'unisex' && x.gender !== p.gender) score *= 0.7
+    if (softAvoid && rejected(x)) score *= 0.5
+
+    const matched = [...[...p.accords].filter((acc) => x.accords.includes(acc)), ...[...p.notes].filter((n) => x.notes.includes(n))]
+    const rec: Recommendation = {
+      id: x.id, name: x.name, brand: x.brand, family: x.family, price: x.price, priceTier: x.tier,
+      score: Math.round(score * 100) / 100, breakdown, matched: matched.slice(0, 5),
+      explanation: explain(x, matched, p.seasons, p.occasion, p.avoid),
+    }
+    return rec
+  })
+    .sort((m, n) => n.score - m.score)
     .slice(0, 3)
 
   // "Leaving Blanks": ask only what is still unknown and would change the ranking.
   const blanks: Blank[] = []
-  if (a.budgetMax == null && budgetChip == null && !('budgetMax' in a.clarifications))
+  if (p.budget == null && !req.chips.kept.some((c) => c.type === 'budget') && !('budgetMax' in a.clarifications))
     blanks.push({ id: 'field:budgetMax', span: null, word: null, ...FIELD_BLANKS.budgetMax })
-  if (!occasion) blanks.push({ id: 'field:occasion', span: null, word: null, ...FIELD_BLANKS.occasion })
-  if (seasons.length === 0) blanks.push({ id: 'field:seasons', span: null, word: null, ...FIELD_BLANKS.seasons })
+  if (!p.occasion) blanks.push({ id: 'field:occasion', span: null, word: null, ...FIELD_BLANKS.occasion })
+  if (!p.seasons.length) blanks.push({ id: 'field:seasons', span: null, word: null, ...FIELD_BLANKS.seasons })
 
-  return { profileSummary: `Searched for: ${buildReading(kept, a)}.`, results: scored, blanks,
-    catalogueSize: CATALOGUE.length }
+  return { profileSummary: `Searched for: ${buildReading(req.chips.kept, a)}.`, results: scored, blanks,
+    catalogueSize: cat.perfumes.length }
+}
+
+/** Family -> adjective for the explanation sentence ("a floral scent"). */
+const FAMILY_ADJ: Record<string, string> = {
+  'Citrus & Fresh': 'fresh citrus', Aquatic: 'aquatic', Floral: 'floral', Fruity: 'fruity', Gourmand: 'gourmand',
+  'Amber & Spicy': 'warm spicy', Woody: 'woody', Aromatic: 'aromatic', 'Leather & Smoky': 'leathery, smoky',
 }
 
 /** Template-based explanation, like the brief asks (rules, no LLM). */
-function explain(p: MockPerfume, accords: Set<string>, occasion: string | undefined, avoid: Set<string>): string {
-  const first = accords.has(p.family)
-    ? `Matches your wish for a ${p.family} scent`
-    : `A ${p.family} scent close to your description`
-  const notes = ` (${p.notes.slice(0, 3).join(', ')})`
-  const occ = occasion && occasion === p.occasion ? `, made for ${occasion}` : ''
-  const av = avoid.size ? `. Nothing ${[...avoid].join(' or ')}` : ''
-  return `${first}${notes}${occ}${av}.`
+function explain(x: Perfume, matched: string[], seasons: string[], occasion: string | null, avoid: Set<string>): string {
+  const family = FAMILY_ADJ[x.family] ?? x.family.toLowerCase()
+  const first = matched.length
+    ? `Matches your wish for ${matched.slice(0, 2).join(' and ')}: a ${family} scent`
+    : `A ${family} scent close to your description`
+  const accords = ` with ${x.accords.slice(0, 3).join(', ')} accords.`
+  const notesShown = [...new Set([...matched.filter((m) => x.notes.includes(m)), ...x.notes])].slice(0, 3)
+  const notes = ` Notes of ${notesShown.slice(0, -1).join(', ')}${notesShown.length > 1 ? ' and ' : ''}${notesShown.at(-1)}.`
+  const fitSeasons = seasons.filter((s) => x.seasons.includes(s))
+  const context = occasion && x.occasion.includes(occasion)
+    ? ` Made ${OCCASION_PHRASE[occasion] ?? `for ${occasion}`}${fitSeasons.length ? `, in ${fitSeasons.join(' and ')}` : ''}.`
+    : fitSeasons.length ? ` Best in ${fitSeasons.join(' and ')}.` : ''
+  const av = avoid.size ? ` No ${[...avoid].join(' or ')}.` : ''
+  return cap(`${first}${accords}${notes}${context}${av}`)
 }

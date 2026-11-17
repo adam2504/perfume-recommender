@@ -22,17 +22,17 @@ const TYPE: Record<SyncedKey, ChipType> = { seasons: 'season', occasion: 'occasi
 
 /** Phrase appended when the field is not in the text yet. */
 const OCCASION_PHRASE: Record<string, string> = {
-  'daily / work': 'for work',
-  'evening / date': 'for the evening',
-  gift: 'as a gift',
-  'sport / casual': 'for sport',
+  office: 'for work',
+  casual: 'for every day',
+  evening: 'for the evening',
+  'cozy winter': 'for cozy days',
 }
 /** Single word used when the occasion word sits in the sentence without a preposition ("a fresh gift"). */
 const OCCASION_WORD: Record<string, string> = {
-  'daily / work': 'work',
-  'evening / date': 'evening',
-  gift: 'gift',
-  'sport / casual': 'sport',
+  office: 'office',
+  casual: 'casual',
+  evening: 'evening',
+  'cozy winter': 'cozy',
 }
 
 /** True when the text at `span` is still the word the engine read (case-insensitive). */
@@ -80,14 +80,14 @@ function tidy(t: string) {
     .replace(/^[\s,;]+|[\s,;]+$/g, '')
 }
 
-/** The phrase that says this value, e.g. "for spring and summer", "under 80€". */
+/** The phrase that says this value, e.g. "for spring and summer", "under $80". */
 function phraseFor(key: SyncedKey, value: SyncedValues[SyncedKey]): string | null {
   if (key === 'seasons') {
     const list = value as string[]
     return list.length ? `for ${list.join(' and ')}` : null
   }
   if (key === 'occasion') return value ? OCCASION_PHRASE[value as string] ?? `for ${value}` : null
-  return value != null ? `under ${value}€` : null
+  return value != null ? `under $${value}` : null
 }
 
 /**

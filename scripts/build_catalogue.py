@@ -1,0 +1,102 @@
+"""Build the web mock engine's catalogue from the reference dataset.
+
+data/perfumes.csv (Valentine's dataset, 255 perfumes)  ->  web/src/data/catalogue.json
+
+The JSON is what the in-browser mock engine reads, so the UI shows REAL perfumes and the real
+vocabulary (64 accords, 415 notes, 9 families) before the Python engine exists.
+Run again whenever perfumes.csv changes:
+
+    python3 scripts/build_catalogue.py
+"""
+from __future__ import annotations
+
+import csv
+import json
+import re
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SRC = ROOT / "data" / "perfumes.csv"
+OUT = ROOT / "web" / "src" / "data" / "catalogue.json"
+LIST_SEP = chr(59)  # list cells in perfumes.csv are separated by a semicolon
+
+# Accord -> family grouping: same choice as Valentine's notebook 01 (cell 6), so the mock reads
+# words the way the dataset was built. "musky" and "powdery" are textures, not families.
+FAMILIES = {
+    "Citrus & Fresh": ["citrus", "fresh", "green", "fresh spicy", "aldehydic", "soapy", "pear"],
+    "Aquatic": ["aquatic", "marine", "ozonic", "salty", "mineral", "metallic"],
+    "Floral": ["floral", "white floral", "rose", "yellow floral", "iris", "violet", "tuberose"],
+    "Fruity": ["fruity", "tropical", "cherry", "coconut", "sour"],
+    "Gourmand": ["vanilla", "sweet", "caramel", "almond", "honey", "nutty", "lactonic", "coffee",
+                 "cacao", "chocolate", "rum", "whiskey", "alcohol", "coca-cola", "beeswax", "savory"],
+    "Amber & Spicy": ["amber", "warm spicy", "soft spicy", "cinnamon", "balsamic", "anis"],
+    "Woody": ["woody", "earthy", "patchouli", "mossy", "oud", "terpenic", "cannabis", "camphor"],
+    "Aromatic": ["aromatic", "lavender", "herbal"],
+    "Leather & Smoky": ["leather", "smoky", "tobacco", "animalic"],
+}
+ACCORD_FAMILY = {a: f for f, accords in FAMILIES.items() for a in accords}
+
+
+def split(value: str) -> list[str]:
+    """Split a list cell into lower-case items, without empty items."""
+    return [x.strip().lower() for x in (value or "").split(LIST_SEP) if x.strip()]
+
+
+def short_description(text: str, limit: int = 280) -> str:
+    """First sentences of the description, cut at a sentence end when possible."""
+    text = re.sub(r"\s+", " ", text or "").strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = max(cut.rfind(". "), cut.rfind("! "))
+    return (cut[: end + 1] if end > 80 else cut.rsplit(" ", 1)[0] + "…").strip()
+
+
+def main() -> None:
+    rows = list(csv.DictReader(SRC.open(encoding="utf-8")))
+    perfumes = []
+    accord_count: Counter[str] = Counter()
+    note_count: Counter[str] = Counter()
+
+    for r in rows:
+        accords = split(r["accords_list"])
+        notes = list(dict.fromkeys(split(r["top_notes"]) + split(r["middle_notes"]) + split(r["base_notes"])))
+        accord_count.update(accords)
+        note_count.update(notes)
+        price = r["price_per_100ml_usd"].strip()
+        perfumes.append({
+            "id": r["perfume_id"],
+            "name": r["name"],
+            "brand": r["brand"],
+            "gender": r["gender"],
+            "family": r["family"],
+            "family2": r["family_2"] or None,
+            "accords": accords,
+            "notes": notes,
+            "description": short_description(r["description_clean"]),
+            "seasons": split(r["seasons"]),
+            "time": split(r["time_of_day"]),
+            "occasion": split(r["occasion"]),
+            "intensity": r["intensity"],
+            "price": round(float(price), 2) if price else None,  # US$ for 100 ml, None = unknown
+            "tier": r["price_tier"],
+        })
+
+    vocab = {
+        "families": list(FAMILIES),
+        # accord -> family (None for textures like "musky", "powdery")
+        "accords": {a: ACCORD_FAMILY.get(a) for a, _ in accord_count.most_common()},
+        # notes, most frequent first (used to recognise words in the sentence)
+        "notes": [n for n, _ in note_count.most_common()],
+    }
+
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text(json.dumps({"vocab": vocab, "perfumes": perfumes}, ensure_ascii=False, separators=(",", ":")),
+                   encoding="utf-8")
+    print(f"{len(perfumes)} perfumes, {len(vocab['accords'])} accords, {len(vocab['notes'])} notes -> "
+          f"{OUT.relative_to(ROOT)} ({OUT.stat().st_size // 1024} KB)")
+
+
+if __name__ == "__main__":
+    main()
