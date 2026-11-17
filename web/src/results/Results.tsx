@@ -63,7 +63,10 @@ export function Results({ data, loading, blanks, onPick, onNewSearch }: Props) {
           <AnimatePresence initial={false}>
             {data.results.map((r, i) => (
               // layout: when the ranking changes, cards slide to their new place.
-              <motion.li key={r.id} layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+              // Cards come in one after the other (60 ms apart), then slide when the ranking changes.
+              <motion.li key={r.id} layout initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0, transition: { duration: 0.35, ease: [0.22, 1, 0.36, 1], delay: 0.15 + i * 0.06 } }}
+                exit={{ opacity: 0 }}>
                 <ResultCard r={r} rank={i + 1} />
               </motion.li>
             ))}

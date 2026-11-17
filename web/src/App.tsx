@@ -14,10 +14,16 @@ import { FeedforwardLine } from '@/components/FeedforwardLine'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
 import { useInterpret } from '@/hooks/useInterpret'
+import { cn } from '@/lib/utils'
 import { EMPTY_ANSWERS } from '@/questionnaire/questions'
 import { RefinePanel } from '@/questionnaire/RefinePanel'
 import { Results } from '@/results/Results'
 import type { Answers, Blank, BlankOption, Chip, RecommendResponse } from '@/types'
+
+// Transition tokens (values from transitions.dev: "panel reveal" ease and durations).
+const EASE = [0.22, 1, 0.36, 1] as const
+const MOVE = { duration: 0.45, ease: EASE } // the box gliding between centre and top
+const FADE_OUT = { opacity: 0, y: -8, filter: 'blur(2px)', transition: { duration: 0.2, ease: EASE } }
 
 const STORAGE_KEY = 'perfume.answers.v3' // v3: inline answers live in the text, older saves are dropped
 
@@ -240,22 +246,33 @@ export default function App() {
             </span>
           </header>
 
+          {/* Transition start <-> results (all with Motion):
+              - the box group has `layout="position"`: when the page switches from "centred" to
+                "top" layout, Motion animates it from its old position to the new one (FLIP).
+              - leaving elements use AnimatePresence mode="popLayout": they are taken out of the
+                flow at once (so the box can start moving) and fade out where they were.
+              - the box keeps the same width in both states, so its text never stretches. */}
           <main
-            className={
-              showResults
-                ? 'mx-auto flex max-w-5xl flex-col gap-6 px-6 pb-24'
-                : 'mx-auto flex min-h-[75svh] max-w-2xl flex-col justify-center gap-4 px-6 pb-24'
-            }
-          >
-            {!showResults && (
-              <motion.h1 key={headline} initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-                className="mb-2 text-center text-3xl font-semibold tracking-tight text-balance md:text-4xl">
-                {headline}
-              </motion.h1>
+            className={cn(
+              'relative mx-auto flex max-w-5xl flex-col px-6 pb-24',
+              showResults ? 'gap-6 pt-2' : 'min-h-[75svh] justify-center gap-4',
             )}
-
-            <div className="flex flex-col gap-3">
+          >
+            <AnimatePresence mode="popLayout" initial={false}>
               {!showResults && (
+                <motion.h1 key={headline} initial={{ opacity: 0, y: 8, filter: 'blur(2px)' }}
+                  animate={{ opacity: 1, y: 0, filter: 'blur(0px)', transition: { duration: 0.35, ease: EASE } }}
+                  exit={FADE_OUT}
+                  className="mb-2 text-center text-3xl font-semibold tracking-tight text-balance md:text-4xl">
+                  {headline}
+                </motion.h1>
+              )}
+            </AnimatePresence>
+
+            <motion.div layout="position" transition={MOVE} className="mx-auto flex w-full max-w-3xl flex-col gap-3">
+              <AnimatePresence mode="popLayout" initial={false}>
+              {!showResults && (
+                <motion.div key="line" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { delay: 0.15 } }} exit={FADE_OUT}>
                 <FeedforwardLine
                   reading={interp.reading}
                   openQuestion={interp.openQuestion}
@@ -265,7 +282,9 @@ export default function App() {
                     if (id) setActive({ id, pinned: true })
                   }}
                 />
+                </motion.div>
               )}
+              </AnimatePresence>
               {composer}
               {interp.chips.length + interp.blanks.length > 0 && (
                 <div className="flex flex-wrap items-baseline gap-x-2 px-2 text-xs text-muted-foreground">
@@ -292,12 +311,12 @@ export default function App() {
                   <RefinePanel answers={answers} onChange={update} onExport={exportAnswers} />
                 </CollapsibleContent>
               </Collapsible>
-            </div>
+            </motion.div>
 
-            <AnimatePresence>
+            <AnimatePresence mode="popLayout">
               {inBetween && !showResults && (
-                <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
-                  className="flex flex-wrap items-center gap-3 px-1">
+                <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={FADE_OUT}
+                  className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-3 px-1">
                   {/* Never block the user: they can search with blanks still open. */}
                   <Button className="rounded-full" onClick={requestSearch}>Show top 3 now</Button>
                   <span className="text-xs text-muted-foreground">Open blanks stay editable under the results.</span>
@@ -319,19 +338,29 @@ export default function App() {
               )}
             </AnimatePresence>
 
-            {showResults && (
-              <Results
-                data={result}
-                loading={loading}
-                blanks={resultBlanks}
-                // A Sharpen answer is an explicit request: write it in the text, then re-rank.
-                onPick={(b, o) => {
-                  pick(b, o)
-                  requestSearch()
-                }}
-                onNewSearch={reset}
-              />
-            )}
+            {/* Results rise in once the box has started moving up ("panel reveal": 24px, 2px blur). */}
+            <AnimatePresence mode="popLayout">
+              {showResults && (
+                <motion.div
+                  key="results"
+                  initial={{ opacity: 0, y: 24, filter: 'blur(2px)' }}
+                  animate={{ opacity: 1, y: 0, filter: 'blur(0px)', transition: { duration: 0.4, ease: EASE, delay: 0.12 } }}
+                  exit={{ opacity: 0, y: 16, filter: 'blur(2px)', transition: { duration: 0.2, ease: EASE } }}
+                >
+                  <Results
+                    data={result}
+                    loading={loading}
+                    blanks={resultBlanks}
+                    // A Sharpen answer is an explicit request: write it in the text, then re-rank.
+                    onPick={(b, o) => {
+                      pick(b, o)
+                      requestSearch()
+                    }}
+                    onNewSearch={reset}
+                  />
+                </motion.div>
+              )}
+            </AnimatePresence>
           </main>
       </div>
     </MotionConfig>
