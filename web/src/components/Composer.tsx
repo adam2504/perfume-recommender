@@ -39,7 +39,7 @@ interface Props {
   showTokens: boolean
   active: Active
   setActive: (a: Active) => void
-  onPick: (target: Pick<Blank, 'key' | 'word'>, option: BlankOption | null) => void
+  onPick: (target: Pick<Blank, 'key' | 'word' | 'span'>, option: BlankOption | null, mode?: 'replace') => void
   onToggleRemoved: (chip: Chip) => void
   onSubmit: () => void
   loading: boolean
@@ -233,7 +233,8 @@ export function Composer(props: Props) {
               chip={activeChip}
               removed={removed.includes(activeChip.id)}
               onChange={(chip, opt) => {
-                onPick(chip as Pick<Blank, 'key' | 'word'>, opt)
+                // Changing an understood word rewrites that word in the text.
+                onPick(chip as Pick<Blank, 'key' | 'word' | 'span'>, opt, 'replace')
                 setActive(null)
               }}
               onToggleRemoved={(chip) => {

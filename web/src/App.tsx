@@ -19,7 +19,7 @@ import { RefinePanel } from '@/questionnaire/RefinePanel'
 import { Results } from '@/results/Results'
 import type { Answers, Blank, BlankOption, Chip, RecommendResponse } from '@/types'
 
-const STORAGE_KEY = 'perfume.answers.v2'
+const STORAGE_KEY = 'perfume.answers.v3' // v3: inline answers live in the text, older saves are dropped
 
 export default function App() {
   // 1. Answers (restored from localStorage so a refresh does not lose them).
@@ -45,28 +45,81 @@ export default function App() {
   const update = <K extends keyof Answers>(key: K, value: Answers[K]) =>
     setAnswers((prev) => ({ ...prev, [key]: value }))
 
-  // 3. Answer a blank OR change a reading (same thing: set one answer).
-  //    From a word popover, a "+ budget" token or the Sharpen panel.
-  function pick(blank: Pick<Blank, 'key' | 'word'>, option: BlankOption | null) {
+  // 3. Answer a blank OR change a reading. The TEXT is the source of truth for anything answered
+  //    inline, so a new sentence never inherits answers from an old one:
+  //    - 'replace': change an understood word        "summer"        -> "winter"
+  //    - 'insert' : answer a vague word              "fresh"         -> "aquatic fresh"
+  //    - 'append' : answer a missing field           "…not too sweet" -> "…not too sweet, as a gift"
+  //    Options without `text` (e.g. "Skip") are stored in `answers` like before.
+  type Target = Pick<Blank, 'key' | 'word' | 'span'>
+  function pick(target: Target, option: BlankOption | null, mode?: 'replace') {
+    if (option?.text != null) {
+      const insert = option.text
+      setAnswers((prev) => {
+        const t = prev.description
+        const [s, e] = target.span ?? [t.length, t.length]
+        let description: string
+        if (mode === 'replace' && target.span) {
+          description = t.slice(0, s) + insert + t.slice(e)
+        } else if (target.span) {
+          description = t.slice(0, s) + insert + ' ' + t.slice(s)
+        } else {
+          const base = t.trimEnd().replace(/[.!]+$/, '')
+          description = base ? `${base}, ${insert}` : insert
+        }
+        // The text now says it: drop any stored answer for the same field, so they cannot disagree.
+        const clarifications = { ...prev.clarifications }
+        if (target.word) delete clarifications[target.word.toLowerCase()]
+        const cleared: Partial<Answers> =
+          target.key === 'seasons' ? { seasons: [] }
+          : target.key === 'occasion' ? { occasion: null }
+          : target.key === 'budgetMax' ? { budgetMax: null }
+          : {}
+        if (target.key === 'budgetMax') delete clarifications.budgetMax
+        return { ...prev, ...cleared, description, clarifications }
+      })
+      return
+    }
+    // No text to write (Skip, or an option without wording): store the answer.
     setAnswers((prev) => {
-      if (blank.key === 'clarify') {
-        const word = blank.word!.toLowerCase()
+      if (target.key === 'clarify') {
+        const word = target.word!.toLowerCase()
         return { ...prev, clarifications: { ...prev.clarifications, [word]: (option?.value as string) ?? null } }
       }
-      if (blank.key === 'budgetMax') {
-        // "No limit" and "skip" are both null. We remember the question was answered
-        // in clarifications, so the engine stops asking.
+      if (target.key === 'budgetMax') {
         return { ...prev, budgetMax: (option?.value as number) ?? null, clarifications: { ...prev.clarifications, budgetMax: null } }
       }
-      if (blank.key === 'seasons') return { ...prev, seasons: option ? [String(option.value)] : prev.seasons }
-      return option ? { ...prev, [blank.key]: option.value } : prev
+      if (target.key === 'seasons') return { ...prev, seasons: option ? [String(option.value)] : prev.seasons }
+      return option ? { ...prev, [target.key]: option.value } : prev
     })
   }
+
+  // 4. Sentence-scoped state follows the sentence.
+  //    - Clarifications for words no longer in the text are dropped.
+  //    - Removed readings that no longer exist are dropped.
+  //    - Clearing the text resets both.
+  useEffect(() => {
+    const text = answers.description.toLowerCase()
+    setAnswers((prev) => {
+      const keys = Object.keys(prev.clarifications)
+      const keep = keys.filter((k) => k === 'budgetMax' ? text.trim() !== '' : new RegExp(`(?<!\\p{L})${k}(?!\\p{L})`, 'u').test(text))
+      if (keep.length === keys.length) return prev
+      return { ...prev, clarifications: Object.fromEntries(keep.map((k) => [k, prev.clarifications[k]])) }
+    })
+    if (!text.trim()) setRemoved([])
+  }, [answers.description])
+  useEffect(() => {
+    if (interp.pending) return
+    setRemoved((r) => {
+      const next = r.filter((id) => interp.chips.some((c) => c.id === id))
+      return next.length === r.length ? r : next
+    })
+  }, [interp.chips, interp.pending])
 
   const toggleRemoved = (chip: Chip) =>
     setRemoved((r) => (r.includes(chip.id) ? r.filter((id) => id !== chip.id) : [...r, chip.id]))
 
-  // 4. Recommendations. Once results are shown, any change re-ranks in place (debounced).
+  // 5. Recommendations. Once results are shown, any change re-ranks in place (debounced).
   const requestKey = JSON.stringify({ answers, kept })
   useEffect(() => {
     if (!showResults) return

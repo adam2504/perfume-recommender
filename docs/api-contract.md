@@ -1,4 +1,4 @@
-# API contract: UI <-> engine (v3)
+# API contract: UI <-> engine (v3.1)
 
 The TypeScript mirror is `web/src/types.ts`, and a working fake is `web/src/api/mock.ts`.
 Change all three together. Scores are floats in [0, 1]. A `span` is a character range
@@ -57,6 +57,22 @@ Response
 - `blanks` with another `key` (no span): a questionnaire field still empty that would change the
   ranking. Drawn as a "+ occasion" token at the end of the text.
 - `openQuestion`: the first vague-word question, shown after the reading.
+
+### Options carry the words to write: the text is the source of truth
+
+Every option (of a reading or a blank) has an optional `text`. When the user picks it, the UI
+edits the description, then calls `/interpret` again on the new text:
+
+| Where the option is picked | Edit | Example |
+|---|---|---|
+| Popover of an understood word | **replace** the word | "for summer" -> "for winter" |
+| Vague-word blank ("What kind of fresh?") | **insert** before the word | "fresh" -> "aquatic fresh" |
+| Missing-field blank ("+ occasion", Sharpen panel) | **append** to the sentence | "..., as a gift" |
+
+So the engine must read back what it suggests: every `text` must be recognised by its own rules
+(e.g. "aquatic" right before "fresh" = already clarified, "no budget limit" = budget answered).
+Why: answers kept outside the text survived when the user wrote a new sentence, and the line
+disagreed with the text. Options without `text` (e.g. "Skip") still go to `answers`.
 
 ## POST /recommend
 

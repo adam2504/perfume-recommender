@@ -80,6 +80,15 @@ export interface BlankOption {
   value: string | number | null
   /** Small grey line under the label, e.g. "lemon, bergamot, grapefruit". */
   hint?: string
+  /**
+   * Text to write into the description when this option is picked. The text stays the single
+   * source of truth for everything typed or answered inline:
+   * - reading with a span: REPLACES the word ("summer" -> "winter")
+   * - vague-word blank: INSERTED before the word ("fresh" -> "aquatic fresh")
+   * - missing-field blank: APPENDED to the sentence (", as a gift")
+   * Missing = no text change (e.g. "Skip"): the answer goes to `answers` instead.
+   */
+  text?: string
 }
 
 /**

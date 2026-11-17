@@ -5,6 +5,7 @@
 import type {
   Answers,
   Blank,
+  BlankOption,
   Chip,
   InterpretRequest,
   InterpretResponse,
@@ -65,7 +66,7 @@ const ACCORD_WORDS: Record<string, string> = {
   floral: 'floral', flower: 'floral', florales: 'floral', rose: 'floral', jasmine: 'floral',
   sea: 'aquatic', ocean: 'aquatic', aquatic: 'aquatic', marine: 'aquatic',
   vanilla: 'gourmand', sweet: 'gourmand', sucré: 'gourmand', chocolate: 'gourmand',
-  spicy: 'amber', amber: 'amber', musk: 'musky', clean: 'musky', green: 'green',
+  spicy: 'amber', amber: 'amber', musk: 'musky', musky: 'musky', clean: 'musky', green: 'green',
 }
 
 /**
@@ -76,26 +77,26 @@ const VAGUE_WORDS: Record<string, Pick<Blank, 'question' | 'options'>> = {
   fresh: {
     question: 'What kind of fresh?',
     options: [
-      { label: 'Citrus', value: 'citrus', hint: 'lemon, bergamot, grapefruit' },
-      { label: 'Aquatic', value: 'aquatic', hint: 'sea breeze, salt, ozone' },
-      { label: 'Green', value: 'green', hint: 'cut grass, leaves, fig' },
-      { label: 'Clean and airy', value: 'musky', hint: 'soap, linen, white musk' },
+      { label: 'Citrus', value: 'citrus', hint: 'lemon, bergamot, grapefruit', text: 'citrusy' },
+      { label: 'Aquatic', value: 'aquatic', hint: 'sea breeze, salt, ozone', text: 'aquatic' },
+      { label: 'Green', value: 'green', hint: 'cut grass, leaves, fig', text: 'green' },
+      { label: 'Clean and airy', value: 'musky', hint: 'soap, linen, white musk', text: 'clean' },
     ],
   },
   warm: {
     question: 'What kind of warm?',
     options: [
-      { label: 'Spicy amber', value: 'amber', hint: 'cinnamon, amber, resin' },
-      { label: 'Woody', value: 'woody', hint: 'sandalwood, cedar' },
-      { label: 'Sweet', value: 'gourmand', hint: 'vanilla, tonka, caramel' },
+      { label: 'Spicy amber', value: 'amber', hint: 'cinnamon, amber, resin', text: 'spicy' },
+      { label: 'Woody', value: 'woody', hint: 'sandalwood, cedar', text: 'woody' },
+      { label: 'Sweet', value: 'gourmand', hint: 'vanilla, tonka, caramel', text: 'sweet' },
     ],
   },
   elegant: {
     question: 'Elegant how?',
     options: [
-      { label: 'Powdery floral', value: 'floral', hint: 'iris, violet, rose' },
-      { label: 'Refined woods', value: 'woody', hint: 'vetiver, cedar' },
-      { label: 'Clean musk', value: 'musky', hint: 'white musk, aldehydes' },
+      { label: 'Powdery floral', value: 'floral', hint: 'iris, violet, rose', text: 'floral' },
+      { label: 'Refined woods', value: 'woody', hint: 'vetiver, cedar', text: 'woody' },
+      { label: 'Clean musk', value: 'musky', hint: 'white musk, aldehydes', text: 'musky' },
     ],
   },
 }
@@ -135,28 +136,49 @@ const inside = (s: Span, ranges: Span[]) => ranges.some((r) => s[0] >= r[0] && s
 
 // ---------- Blanks for questionnaire fields that are still empty ----------
 
+/** Occasion value -> phrase appended by the "+ occasion" token (must be readable by OCCASION_WORDS). */
+const OCCASION_PHRASES: Record<string, string> = {
+  'daily / work': 'for work', 'evening / date': 'for the evening', gift: 'as a gift', 'sport / casual': 'for sport',
+}
+
 const FIELD_BLANKS: Record<'budgetMax' | 'occasion' | 'seasons', Omit<Blank, 'id' | 'span' | 'word'>> = {
   budgetMax: {
     key: 'budgetMax', label: 'Budget', question: 'Budget up to…',
     options: [
-      { label: '≤ 50 €', value: 50 }, { label: '≤ 80 €', value: 80 },
-      { label: '≤ 120 €', value: 120 }, { label: 'No limit', value: null },
+      { label: '≤ 50 €', value: 50, text: 'under 50€' }, { label: '≤ 80 €', value: 80, text: 'under 80€' },
+      { label: '≤ 120 €', value: 120, text: 'under 120€' }, { label: 'No limit', value: null, text: 'no budget limit' },
     ],
   },
   occasion: {
     key: 'occasion', label: 'Occasion', question: 'Mostly for…',
-    options: ['daily / work', 'evening / date', 'gift', 'sport / casual'].map((o) => ({ label: o, value: o })),
+    options: Object.entries(OCCASION_PHRASES).map(([o, text]) => ({ label: o, value: o, text })),
   },
   seasons: {
     key: 'seasons', label: 'Season', question: 'Worn in…',
-    options: SEASONS.map((s) => ({ label: s, value: s })),
+    options: SEASONS.map((s) => ({ label: s, value: s, text: `for ${s}` })),
   },
 }
 
+// Options of an understood word: the text REPLACES the word itself.
+const SEASON_WORD_OPTIONS = SEASONS.map((s) => ({ label: s, value: s, text: s }))
+const OCCASION_WORD_OPTIONS = [
+  { label: 'daily / work', value: 'daily / work', text: 'work' },
+  { label: 'evening / date', value: 'evening / date', text: 'evening' },
+  { label: 'gift', value: 'gift', text: 'gift' },
+  { label: 'sport / casual', value: 'sport / casual', text: 'sport' },
+]
+const BUDGET_WORD_OPTIONS: BlankOption[] = [
+  ...[50, 80, 120].map((v) => ({ label: `≤ ${v} €`, value: v, text: `under ${v}€` })),
+  { label: 'No limit', value: null, text: 'no budget limit' },
+]
+
 // ---------- POST /interpret ----------
 
-const FAMILY_OPTIONS = ['citrus', 'floral', 'woody', 'amber', 'aquatic', 'gourmand', 'green', 'musky']
-  .map((f) => ({ label: f, value: f }))
+const FAMILY_TEXT: Record<string, string> = {
+  citrus: 'citrusy', floral: 'floral', woody: 'woody', amber: 'amber', aquatic: 'aquatic',
+  gourmand: 'sweet', green: 'green', musky: 'musky',
+}
+const FAMILY_OPTIONS = Object.entries(FAMILY_TEXT).map(([f, text]) => ({ label: f, value: f, text }))
 
 export async function mockInterpret({ text, answers, removed }: InterpretRequest): Promise<InterpretResponse> {
   await sleep(120) // simulate network latency so loading states are visible
@@ -167,6 +189,7 @@ export async function mockInterpret({ text, answers, removed }: InterpretRequest
   // 1. Negations first: "not too sweet" -> avoid reading. Words inside are not read as wishes.
   const negRanges: Span[] = []
   for (const m of text.matchAll(NEGATIONS)) {
+    if (/^(budget|limit)$/i.test(m[1])) continue // "no budget limit" is a budget, not something to avoid
     const span: Span = [m.index, m.index + m[0].length]
     negRanges.push(span)
     const target = ACCORD_WORDS[m[1].toLowerCase()] ?? m[1].toLowerCase()
@@ -177,6 +200,9 @@ export async function mockInterpret({ text, answers, removed }: InterpretRequest
   // 2. Vague words -> a blank, unless the user already clarified (or skipped) them.
   for (const { word: w, span } of findWords(text, Object.keys(VAGUE_WORDS))) {
     if (inside(span, negRanges)) continue
+    // Already clarified IN THE TEXT: an accord word right before it ("aquatic fresh").
+    const before = /(\p{L}+)[\s,]*$/u.exec(text.slice(0, span[0]))?.[1].toLowerCase()
+    if (before && before in ACCORD_WORDS) continue
     const key = w.toLowerCase()
     if (key in answers.clarifications) {
       const v = answers.clarifications[key]
@@ -203,7 +229,7 @@ export async function mockInterpret({ text, answers, removed }: InterpretRequest
   for (const { word: w, span } of findWords(text, Object.keys(OCCASION_WORDS))) {
     const v = answers.occasion ?? OCCASION_WORDS[w]
     chips.push({ id: `occasion:${w}`, type: 'occasion', label: v, value: v, score: null, source: 'rule',
-      span, word: word(span), key: 'occasion', options: FIELD_BLANKS.occasion.options })
+      span, word: word(span), key: 'occasion', options: OCCASION_WORD_OPTIONS })
   }
   for (const { word: w, span } of findWords(text, Object.keys(AUDIENCE_WORDS))) {
     const v = AUDIENCE_WORDS[w]
@@ -213,14 +239,20 @@ export async function mockInterpret({ text, answers, removed }: InterpretRequest
   for (const { word: w, span } of findWords(text, SEASONS)) {
     const v = answers.seasons[0] ?? w
     chips.push({ id: `season:${w}`, type: 'season', label: v, value: v, score: null, source: 'rule',
-      span, word: word(span), key: 'seasons', options: FIELD_BLANKS.seasons.options })
+      span, word: word(span), key: 'seasons', options: SEASON_WORD_OPTIONS })
   }
-  const budget = /(?:under|below|moins de|max|up to)\s*(\d{2,4})\s*(?:€|eur|euros)?|(\d{2,4})\s*(?:€|eur|euros)/i.exec(text)
+  const noLimit = /no budget limit|any budget|sans limite/i.exec(text)
+  if (noLimit) {
+    const span: Span = [noLimit.index, noLimit.index + noLimit[0].length]
+    chips.push({ id: 'budget', type: 'budget', label: 'No limit', value: 'none', score: null, source: 'rule',
+      span, word: word(span), key: 'budgetMax', options: BUDGET_WORD_OPTIONS })
+  }
+  const budget = noLimit ? null : /(?:under|below|moins de|max|up to)\s*(\d{2,4})\s*(?:€|eur|euros)?|(\d{2,4})\s*(?:€|eur|euros)/i.exec(text)
   if (budget) {
     const v = answers.budgetMax ?? Number(budget[1] ?? budget[2])
     const span: Span = [budget.index, budget.index + budget[0].length]
     chips.push({ id: 'budget', type: 'budget', label: `≤ ${v} €`, value: v, score: null, source: 'rule',
-      span, word: word(span), key: 'budgetMax', options: FIELD_BLANKS.budgetMax.options })
+      span, word: word(span), key: 'budgetMax', options: BUDGET_WORD_OPTIONS })
   }
 
   const kept = chips.filter((c) => !removed.includes(c.id))
@@ -260,11 +292,12 @@ function buildReading(kept: Chip[], a: Answers, openVague: string[] = []): strin
   const occasion = a.occasion ?? (kept.find((c) => c.type === 'occasion')?.value as string | undefined)
   const audience = kept.find((c) => c.type === 'audience')?.label.toLowerCase()
   const seasons = a.seasons.length ? a.seasons : kept.filter((c) => c.type === 'season').map((c) => String(c.value))
-  const budget = a.budgetMax ?? (kept.find((c) => c.type === 'budget')?.value as number | undefined)
+  const budgetChip = kept.find((c) => c.type === 'budget')?.value
+  const budget = a.budgetMax ?? (typeof budgetChip === 'number' ? budgetChip : undefined)
   const avoid = kept.filter((c) => c.type === 'avoid').map((c) => `no ${c.value}`)
 
-  const head = ['a', adjectives || null, occasion === 'gift' ? 'gift scent' : 'scent', audience ?? null]
-    .filter(Boolean).join(' ')
+  const rest = [adjectives || null, occasion === 'gift' ? 'gift scent' : 'scent', audience ?? null].filter(Boolean).join(' ')
+  const head = `${/^[aeiou]/i.test(rest) ? 'an' : 'a'} ${rest}`
   return [
     head,
     seasons.length ? `for ${seasons.join(' and ')}` : null,
@@ -294,8 +327,9 @@ export async function mockRecommend(req: RecommendRequest): Promise<RecommendRes
   const avoid = new Set(kept.filter((c) => c.type === 'avoid').map((c) => String(c.value)))
   const occasion = a.occasion ?? (kept.find((c) => c.type === 'occasion')?.value as string | undefined)
   const seasons = a.seasons.length ? a.seasons : kept.filter((c) => c.type === 'season').map((c) => String(c.value))
-  const budgetChip = kept.find((c) => c.type === 'budget')?.value as number | undefined
-  const maxPrice = a.budgetMax ?? budgetChip ?? Infinity
+  // Budget reading: a number, or 'none' for "no budget limit" (answered, no filter).
+  const budgetChip = kept.find((c) => c.type === 'budget')?.value
+  const maxPrice = a.budgetMax ?? (typeof budgetChip === 'number' ? budgetChip : Infinity)
 
   const scored: Recommendation[] = CATALOGUE
     // Hard constraints: budget, and families the user explicitly rejected.
