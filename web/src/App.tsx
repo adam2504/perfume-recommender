@@ -188,6 +188,18 @@ export default function App() {
     window.setTimeout(() => document.querySelector<HTMLTextAreaElement>('textarea[aria-label]')?.focus(), 0)
   }
 
+  // Typing in the box after a search = writing a new search: go back to the starting layout
+  // (box centred, headline, no results) and keep the text, so the user just continues.
+  // Only real typing does this. A Sharpen answer also edits the text, but it is a re-rank request.
+  function backToStart() {
+    setShowResults(false)
+    setResult(null)
+    setSearchedKey(null)
+    setError(null)
+    setActive(null)
+    window.scrollTo({ top: 0 })
+  }
+
   const hasText = answers.description.trim().length >= 12
   const inBetween = hasText && interp.blanks.length > 0
   const headline = inBetween ? 'Almost. A couple of details would sharpen this.' : 'Describe the perfume you want.'
@@ -195,7 +207,10 @@ export default function App() {
   const composer = (
     <Composer
       value={answers.description}
-      onChange={(t) => update('description', t)}
+      onChange={(t) => {
+        update('description', t)
+        if (showResults) backToStart()
+      }}
       chips={interp.chips}
       removed={removed}
       blanks={interp.blanks}
@@ -292,7 +307,8 @@ export default function App() {
 
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
-            {/* After a search, edits do not re-run it: say so, and let the user choose. */}
+            {/* After a search, Refine changes or removed words do not re-run it: say so, let the user choose.
+                (Typing in the box goes back to the start instead, see backToStart.) */}
             <AnimatePresence>
               {outdated && (
                 <motion.div role="status" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}

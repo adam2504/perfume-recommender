@@ -56,6 +56,7 @@ missing. The "Searching for…" line summarises, results show the outcome.
 - [x] Vague words flagged and clarified inline, missing details as blanks
 - [x] Top 3 cards with explanation, matched notes and per-category bars
 - [x] Sharpen panel: filling a blank re-ranks in place
-- [x] Searches run only on request: edits after a search show "Update results", "New search" starts over
+- [x] Searches run only on request: typing after a search goes back to the start layout (text kept),
+  Refine changes show "Update results", "New search" empties everything
 - [x] Radar chart of the breakdown
 - [ ] Switch to the real API (`api/` + `engine/`)
