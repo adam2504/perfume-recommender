@@ -1,6 +1,7 @@
 """Build the web mock engine's catalogue from the reference dataset.
 
 data/perfumes.csv (Valentine's dataset, 255 perfumes)  ->  web/src/data/catalogue.json
+                                                     +  web/src/data/price_histogram.json
 
 The JSON is what the in-browser mock engine reads, so the UI shows REAL perfumes and the real
 vocabulary (64 accords, 415 notes, 9 families) before the Python engine exists.
@@ -19,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "data" / "perfumes.csv"
 OUT = ROOT / "web" / "src" / "data" / "catalogue.json"
+HIST = ROOT / "web" / "src" / "data" / "price_histogram.json"
 LIST_SEP = chr(59)  # list cells in perfumes.csv are separated by a semicolon
 
 # Accord -> family grouping: same choice as Valentine's notebook 01 (cell 6), so the mock reads
@@ -90,6 +92,15 @@ def main() -> None:
         # notes, most frequent first (used to recognise words in the sentence)
         "notes": [n for n, _ in note_count.most_common()],
     }
+
+    # Price histogram for the Refine budget slider: $20 bins from $0 to $400, last bin = $400+.
+    # Small file, imported directly (the full catalogue is loaded only when the engine runs).
+    prices = [x["price"] for x in perfumes if x["price"] is not None]
+    bins = [0] * 21
+    for v in prices:
+        bins[min(int(v // 20), 20)] += 1
+    HIST.write_text(json.dumps({"step": 20, "bins": bins, "count": len(prices),
+                                "median": sorted(prices)[len(prices) // 2]}), encoding="utf-8")
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps({"vocab": vocab, "perfumes": perfumes}, ensure_ascii=False, separators=(",", ":")),

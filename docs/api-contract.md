@@ -1,4 +1,4 @@
-# API contract: UI <-> engine (v4)
+# API contract: UI <-> engine (v4.1)
 
 Project language: **English**. All values below are the reference dataset's values
 (`data/perfumes.csv`, see `data/README.md`). The UI options use exactly these.
@@ -158,3 +158,15 @@ Response
 2. Shared vocabulary for families, occasions, seasons (UI options must equal dataset labels).
 3. Embedding model choice (multilingual if users type in French).
 4. Vague words list and their options: hand-written (mock) or derived from the dataset (e.g. cluster accords)?
+
+
+## Fuzzy budget (v4.1)
+
+- "under $150" / "max $150" = **strict**: perfumes above are filtered out.
+- "around $150", "ideally under $150", "~$150", "$150-ish" = **soft**: the budget reading has `soft: true`.
+- Soft budget = fuzzy set "within budget". Membership `mu = 1` if price <= B, then linear down to 0 at
+  `B * 1.25`. Final score `*= 0.5 + 0.5 * mu`. Perfumes without an exact price use their tier's typical
+  price (budget $60, mid-range $140, luxury $300). Constants and parser: `web/src/lib/fuzzy.ts`
+  (the Python engine must use the same values).
+- `Recommendation.budgetFit` = mu. The UI shows "a bit over budget" when `budgetFit < 1`.
+- Refine budget = slider over the real price histogram + Strict / Around switch, written into the sentence.

@@ -114,22 +114,26 @@ export default function App() {
   //    - Clarifications for words no longer in the text are dropped.
   //    - Removed readings that no longer exist are dropped.
   //    - Clearing the text resets both.
+  // Only schedule an update when something really changes: this runs on every keystroke, and
+  // no-op updates on every keystroke added up (with Refine open) to React's nested-update limit.
   useEffect(() => {
     const text = answers.description.toLowerCase()
-    setAnswers((prev) => {
-      const keys = Object.keys(prev.clarifications)
-      const keep = keys.filter((k) => k === 'budgetMax' ? text.trim() !== '' : new RegExp(`(?<!\\p{L})${k}(?!\\p{L})`, 'u').test(text))
-      if (keep.length === keys.length) return prev
-      return { ...prev, clarifications: Object.fromEntries(keep.map((k) => [k, prev.clarifications[k]])) }
-    })
-    if (!text.trim()) setRemoved([])
+    const stillThere = (k: string) =>
+      k === 'budgetMax' ? text.trim() !== '' : new RegExp(`(?<!\\p{L})${k}(?!\\p{L})`, 'u').test(text)
+    if (!Object.keys(answers.clarifications).every(stillThere)) {
+      setAnswers((prev) => ({
+        ...prev,
+        clarifications: Object.fromEntries(Object.entries(prev.clarifications).filter(([k]) => stillThere(k))),
+      }))
+    }
+    if (!text.trim() && removed.length) setRemoved([])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answers.description])
   useEffect(() => {
-    if (interp.pending) return
-    setRemoved((r) => {
-      const next = r.filter((id) => interp.chips.some((c) => c.id === id))
-      return next.length === r.length ? r : next
-    })
+    if (interp.pending || !removed.length) return
+    if (removed.every((id) => interp.chips.some((c) => c.id === id))) return
+    setRemoved((r) => r.filter((id) => interp.chips.some((c) => c.id === id)))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [interp.chips, interp.pending])
 
   const toggleRemoved = (chip: Chip) =>

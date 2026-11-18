@@ -74,6 +74,11 @@ export interface Chip {
   span: Span | null
   /** The word(s) it was read from, e.g. "citrusy". null without span. */
   word: string | null
+  /**
+   * Fuzzy limit (budget only for now): true = soft ("around $150", "ideally under $150"),
+   * false/absent = strict ("under $150"). See lib/fuzzy.ts.
+   */
+  soft?: boolean
 }
 
 export interface BlankOption {
@@ -155,6 +160,11 @@ export interface Recommendation {
   price: number | null
   /** Dataset price tier: "budget" (< $80) | "mid-range" ($80-200) | "luxury" (> $200). */
   priceTier: string | null
+  /**
+   * Budget membership in [0, 1] (fuzzy budget, lib/fuzzy.ts). 1 = within budget.
+   * Between 0 and 1 = a bit over a soft budget ("around $150"): kept, but penalised.
+   */
+  budgetFit: number
   /** Final weighted score in [0, 1]. */
   score: number
   breakdown: ScoreBreakdown

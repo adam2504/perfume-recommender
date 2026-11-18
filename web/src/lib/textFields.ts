@@ -7,15 +7,22 @@
 // The phrases written here must be readable by the engine (contract: "Blank options carry the
 // words to write"). They mirror the engine's own "+ field" option texts.
 
+import { findBudgets } from '@/lib/fuzzy'
 import type { Chip, ChipType, Span } from '@/types'
 
 export type SyncedKey = 'seasons' | 'occasion' | 'budgetMax'
 export const SYNCED_KEYS: SyncedKey[] = ['seasons', 'occasion', 'budgetMax']
 
+/** Budget as read in / written to the sentence: "under $150" (strict) or "around $150" (soft). */
+export interface BudgetValue {
+  max: number
+  soft: boolean
+}
+
 export interface SyncedValues {
   seasons: string[]
   occasion: string | null
-  budgetMax: number | null
+  budgetMax: BudgetValue | null
 }
 
 const TYPE: Record<SyncedKey, ChipType> = { seasons: 'season', occasion: 'occasion', budgetMax: 'budget' }
@@ -52,11 +59,12 @@ function readingsOf(key: SyncedKey, text: string, chips: Chip[]) {
 export function readFields(text: string, chips: Chip[]): SyncedValues {
   const seasons = readingsOf('seasons', text, chips).map((c) => String(c.value))
   const occasion = readingsOf('occasion', text, chips)[0]?.value
-  const budget = readingsOf('budgetMax', text, chips)[0]?.value
+  // Budget is read from the text itself (no wait for the engine), with the engine's own parser.
+  const budget = findBudgets(text)[0]
   return {
     seasons: [...new Set(seasons)],
     occasion: occasion != null ? String(occasion) : null,
-    budgetMax: typeof budget === 'number' ? budget : null,
+    budgetMax: budget?.max != null ? { max: budget.max, soft: budget.soft } : null,
   }
 }
 
@@ -80,14 +88,15 @@ function tidy(t: string) {
     .replace(/^[\s,;]+|[\s,;]+$/g, '')
 }
 
-/** The phrase that says this value, e.g. "for spring and summer", "under $80". */
+/** The phrase that says this value, e.g. "for spring and summer", "under $80", "around $150". */
 function phraseFor(key: SyncedKey, value: SyncedValues[SyncedKey]): string | null {
   if (key === 'seasons') {
     const list = value as string[]
     return list.length ? `for ${list.join(' and ')}` : null
   }
   if (key === 'occasion') return value ? OCCASION_PHRASE[value as string] ?? `for ${value}` : null
-  return value != null ? `under $${value}` : null
+  const b = value as BudgetValue | null
+  return b ? `${b.soft ? 'around' : 'under'} $${b.max}` : null
 }
 
 /**
@@ -96,8 +105,25 @@ function phraseFor(key: SyncedKey, value: SyncedValues[SyncedKey]): string | nul
  * (or at the end if the text did not mention the field).
  */
 export function writeField(text: string, chips: Chip[], key: SyncedKey, value: SyncedValues[SyncedKey]): string {
-  const readings = readingsOf(key, text, chips)
   const phrase = phraseFor(key, value)
+
+  // Budget: found in the text with the shared parser, so fast changes (slider, arrow keys)
+  // replace the phrase even before the engine has re-read the sentence.
+  if (key === 'budgetMax') {
+    const found = findBudgets(text)
+    if (!found.length) {
+      if (!phrase) return text
+      const base = text.trimEnd().replace(/[.!]+$/, '')
+      return base ? `${base}, ${phrase}` : phrase
+    }
+    let t = text
+    for (const f of [...found].reverse()) t = t.slice(0, f.span[0]) + CUT + t.slice(f.span[1])
+    const first = t.indexOf(CUT)
+    t = t.slice(0, first) + (phrase ? ` ${phrase} ` : ' ') + t.slice(first + 1)
+    return tidy(t.replace(new RegExp(CUT, 'g'), ' '))
+  }
+
+  const readings = readingsOf(key, text, chips)
 
   // Occasion word used as a noun, without preposition ("a fresh gift for her"): swap the word only.
   if (key === 'occasion' && readings.length === 1) {

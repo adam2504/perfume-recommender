@@ -182,6 +182,10 @@ function HeroCard({ r, delay }: { r: Recommendation; delay: number }) {
           <CardDescription>
             {r.brand}
             {` · ${priceLabel(r)}`}
+            {/* Fuzzy budget: kept although a bit over a soft budget ("around $X"). */}
+            {r.budgetFit < 1 && (
+              <Badge variant="outline" className="ml-1.5 align-middle text-warning-foreground">a bit over budget</Badge>
+            )}
           </CardDescription>
           <CardAction className="text-5xl font-semibold text-brand tabular-nums">
             <CountUp value={pct(r.score)} delay={delay + 0.1} />%
@@ -222,6 +226,10 @@ function SmallCard({ r, rank, delay }: { r: Recommendation; rank: number; delay:
         <CardDescription>
           {r.brand}
           {` · ${priceLabel(r)}`}
+          {/* Fuzzy budget: kept although a bit over a soft budget ("around $X"). */}
+          {r.budgetFit < 1 && (
+            <Badge variant="outline" className="ml-1.5 align-middle text-warning-foreground">a bit over budget</Badge>
+          )}
         </CardDescription>
         <CardAction className="text-2xl font-semibold tabular-nums">
           <CountUp value={pct(r.score)} delay={delay + 0.1} />%

@@ -4,13 +4,12 @@
 // The description itself is the big text box above, so it is not repeated here.
 
 import { Download, Link2 } from 'lucide-react'
-import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { SYNCED_KEYS, type SyncedKey, type SyncedValues } from '@/lib/textFields'
+import { SYNCED_KEYS, type BudgetValue, type SyncedKey, type SyncedValues } from '@/lib/textFields'
+import { BudgetSlider } from './BudgetSlider'
 import type { Answers } from '@/types'
 import { STEPS, type Question } from './questions'
 
@@ -131,33 +130,7 @@ function QuestionField({ q, answers, onChange, synced }: { q: Question } & Omit<
       )
 
     case 'budget':
-      return <BudgetField id={id} title={q.title} value={value as number | null} onCommit={set} synced={!!syncedKey} />
+      // Fuzzy budget: slider over the real prices + Strict / Around (see BudgetSlider.tsx).
+      return <BudgetSlider title={q.title} value={value as BudgetValue | null} onCommit={set} />
   }
-}
-
-/**
- * Budget writes into the sentence, so it commits on Enter or when leaving the field,
- * not on every keystroke ("under 1€", "under 12€", "under 120€" would rewrite the text 3 times).
- */
-function BudgetField({ id, title, value, onCommit, synced }: {
-  id: string; title: string; value: number | null; onCommit: (v: number | null) => void; synced: boolean
-}) {
-  const [draft, setDraft] = useState<string | null>(null) // null = show the value from the sentence
-  const commit = () => {
-    if (draft == null) return
-    const v = draft.trim() === '' ? null : Number(draft)
-    setDraft(null)
-    if (v !== value) onCommit(v)
-  }
-  return (
-    <Field className="max-w-56">
-      <FieldLabel htmlFor={id}>{title}</FieldLabel>
-      <Input id={id} type="number" min={0} placeholder="No limit"
-        value={draft ?? (value ?? '')}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => e.key === 'Enter' && commit()} />
-      {synced && <SyncNote />}
-    </Field>
-  )
 }

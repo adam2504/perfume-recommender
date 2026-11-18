@@ -24,11 +24,11 @@ export function useInterpret(answers: Answers, removed: string[]) {
 
   useEffect(() => {
     if (answers.description.trim().length < 3) {
-      setData({ ...EMPTY, key })
+      if (data.key !== key) setData({ ...EMPTY, key })
       return
     }
     const ctrl = new AbortController()
-    setPending(true)
+    if (!pending) setPending(true) // no update when already pending (runs on every keystroke)
     const timer = setTimeout(() => {
       interpret({ text: answers.description, answers, removed }, ctrl.signal)
         .then((res) => {
