@@ -54,7 +54,8 @@ export function BudgetSlider({ title, value, onCommit, compact }: Props) {
   const mid = (i: number) => (i + 0.5) * STEP
   const fullCount = hist.bins.reduce((n, c, i) => n + (mid(i) <= shown ? c : 0), 0)
   const softCount = hist.bins.reduce((n, c, i) => n + (mid(i) > shown && budgetMembership(mid(i), shown, tolerance) > 0 ? c : 0), 0)
-  const peak = Math.max(...hist.bins)
+  const peak = Math.max(...hist.bins.slice(0, -1)) // tallest regular bin (the $400+ one is capped to it)
+  const [hover, setHover] = useState<number | null>(null)
 
   return (
     <Field className={cn('gap-3', compact && 'gap-2.5')}>
@@ -72,33 +73,57 @@ export function BudgetSlider({ title, value, onCommit, compact }: Props) {
       </p>
 
       {/* Histogram: one bar per $20 of real prices. Click a bar to put the limit at its top. */}
-      {/* No gaps between columns: the cursor never leaves a button while moving across the chart. */}
-      <div className={cn('flex cursor-pointer items-end', compact ? 'h-14' : 'h-20')}>
-        {hist.bins.map((count, i) => {
-          const mu = max == null ? 1 : budgetMembership(mid(i), shown, tolerance)
-          const target = Math.min(SCALE, (i + 1) * STEP)
-          return (
-            <button
-              key={i}
-              type="button"
-              aria-label={`Set the price limit to ${money(target)} (${count} perfumes between $${i * STEP} and $${(i + 1) * STEP})`}
-              onClick={() => set(target)}
-              // The whole column lights up on hover, so even a tiny bar shows clearly where the cursor is.
-              className="group flex h-full flex-1 cursor-pointer items-end outline-none transition-colors hover:bg-foreground/10 focus-visible:bg-foreground/10"
-            >
-              <span
-                className={cn(
-                  'block w-full rounded-t-[2px] transition-[background-color,opacity] group-hover:opacity-100 group-focus-visible:ring-2 group-focus-visible:ring-ring',
-                  max == null ? 'bg-muted-foreground/25 group-hover:bg-brand/60' : mu > 0 ? 'bg-brand' : 'bg-muted group-hover:bg-brand/30',
+      {/* Bar chart (Design spec, 18/11). Hit columns are gapless (steady pointer, full hit area);
+          the visible bar is inset 1.5 px each side, so bars still look separate.
+          Hovering (or focusing) a column previews the new limit and shows a tooltip. */}
+      <div className="relative pt-6" onMouseLeave={() => setHover(null)}>
+        {hover != null && (
+          <span
+            role="status"
+            className={cn(
+              'pointer-events-none absolute top-0 z-10 rounded-md bg-foreground px-1.5 py-0.5 text-[11px] whitespace-nowrap text-background tabular-nums',
+              hover < 3 ? '' : hover > hist.bins.length - 4 ? '-translate-x-full' : '-translate-x-1/2',
+            )}
+            style={{ left: hover < 3 ? pos(hover * STEP) : hover > hist.bins.length - 4 ? pos((hover + 1) * STEP) : pos((hover + 0.5) * STEP) }}
+          >
+            Limit {money(Math.min(SCALE, (hover + 1) * STEP))} · {hist.bins.slice(0, hover + 1).reduce((a, b) => a + b, 0)} perfumes
+          </span>
+        )}
+        <div className="flex h-[88px] cursor-pointer items-end border-b border-[#EFEAE3]">
+          {hist.bins.map((count, i) => {
+            const target = Math.min(SCALE, (i + 1) * STEP)
+            // Preview: while hovering, show the chart as if the limit were this column.
+            const limit = hover != null ? Math.min(SCALE, (hover + 1) * STEP) : max == null ? null : shown
+            const mu = limit == null ? 0 : budgetMembership(mid(i), limit, tolerance)
+            const isLast = i === hist.bins.length - 1
+            // The $400+ bin sums every expensive perfume: cap it at the tallest regular bin.
+            const h = count === 0 ? 1 : Math.max(4, (Math.min(count, peak) / peak) * 80)
+            return (
+              <button
+                key={i}
+                type="button"
+                aria-label={`Set the price limit to ${money(target)} (${count} perfumes between $${i * STEP} and $${(i + 1) * STEP})`}
+                onClick={() => set(target)}
+                onMouseEnter={() => setHover(i)}
+                onFocus={() => setHover(i)}
+                onBlur={() => setHover(null)}
+                className="relative flex h-full flex-1 cursor-pointer items-end rounded-md px-[1.5px] outline-none hover:bg-brand/10 focus-visible:bg-brand/10"
+              >
+                {isLast && count > 0 && (
+                  // "$400 and more": an open-ended bin, marked with a +
+                  <span aria-hidden className="absolute inset-x-0 text-center text-[10px] leading-none text-muted-foreground" style={{ bottom: h + 2 }}>+</span>
                 )}
-                style={{
-                  height: `${Math.max(6, (count / peak) * 100)}%`,
-                  opacity: max != null && mu > 0 && mu < 1 ? 0.3 + 0.5 * mu : undefined,
-                }}
-              />
-            </button>
-          )
-        })}
+                <span
+                  className={cn(
+                    'block w-full rounded-t-[3px] transition-[background-color,opacity] duration-150',
+                    hover === i ? 'bg-brand' : mu >= 1 ? 'bg-brand' : mu > 0 ? 'bg-brand/45' : 'bg-[#E4DED6]',
+                  )}
+                  style={{ height: h, opacity: hover != null && hover !== i && mu > 0 ? 0.6 : undefined }}
+                />
+              </button>
+            )
+          })}
+        </div>
       </div>
 
       {/* Slider: thin track, filled up to the ideal limit, faded up to the tolerance limit. */}
@@ -163,8 +188,8 @@ export function BudgetSlider({ title, value, onCommit, compact }: Props) {
       {/* Legend (Design): explains the colours without the word "fuzzy". */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
         <span className="flex items-center gap-1"><span className="size-2 rounded-[2px] bg-brand" />Fits</span>
-        {level !== 'strict' && <span className="flex items-center gap-1"><span className="size-2 rounded-[2px] bg-brand/40" />Ranked a little lower</span>}
-        <span className="flex items-center gap-1"><span className="size-2 rounded-[2px] bg-muted-foreground/25" />Left out</span>
+        {level !== 'strict' && <span className="flex items-center gap-1"><span className="size-2 rounded-[2px] bg-brand/45" />Ranked a little lower</span>}
+        <span className="flex items-center gap-1"><span className="size-2 rounded-[2px] bg-[#E4DED6]" />Left out</span>
         {max != null && (
           <button type="button" className="ml-auto cursor-pointer underline-offset-2 hover:underline" onClick={() => onCommit(null)}>
             Remove the limit
