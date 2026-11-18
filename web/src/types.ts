@@ -95,6 +95,10 @@ export interface DecisionOption {
   hint?: string
   /** How likely this option is (cosine similarity or share). The top one is the guess. */
   score?: number
+  /** Short label under a stop of a range control ("Skin scent"). */
+  tick?: string
+  /** Icon name for tile controls ("heart", "party", "dinner"). */
+  icon?: string
 }
 
 export interface Decision {
@@ -109,6 +113,10 @@ export interface Decision {
   value: string
   /** said = the text already says it, guess = engine default the user can keep, yours = user's choice. */
   state: 'said' | 'guess' | 'yours'
+  /** How the options are drawn in the card: list (default), range (ordered stops), tiles (icons). */
+  ui?: 'list' | 'range' | 'tiles'
+  /** One line under the control, e.g. "Sets intensity for you." */
+  note?: string
 }
 
 export interface BlankOption {

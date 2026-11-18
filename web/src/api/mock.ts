@@ -95,14 +95,14 @@ const VAGUE_WORDS: Record<string, Pick<Blank, 'question' | 'options'>> = {
 
 /** "evening" -> what kind (sets a default strength). */
 const EVENING_KINDS = [
-  { label: 'a date', value: 'a date', hint: 'close, warm, noticeable', score: 0.62, strength: 'moderate' },
-  { label: 'a party or night out', value: 'a party', hint: 'bold, lasts all night', score: 0.24, strength: 'strong' },
-  { label: 'a dinner', value: 'a dinner', hint: 'discreet near food', score: 0.14, strength: 'light' },
+  { label: 'a date', value: 'a date', tick: 'Date', icon: 'heart', hint: 'close, warm, noticeable', score: 0.62, strength: 'moderate' },
+  { label: 'a party', value: 'a party', tick: 'Party', icon: 'party', hint: 'bold, lasts all night', score: 0.24, strength: 'strong' },
+  { label: 'a dinner', value: 'a dinner', tick: 'Dinner', icon: 'dinner', hint: 'discreet near food', score: 0.14, strength: 'light' },
 ]
 const STRENGTHS = [
-  { label: 'light', value: 'light', hint: 'only people close to you smell it' },
-  { label: 'moderate', value: 'moderate', hint: 'noticeable, not too much' },
-  { label: 'strong', value: 'strong', hint: 'people notice when you walk in' },
+  { label: 'light', value: 'light', tick: 'Skin scent', hint: 'only people close to you smell it' },
+  { label: 'moderate', value: 'moderate', tick: 'Moderate', hint: 'noticeable, not too much' },
+  { label: 'strong', value: 'strong', tick: 'Projecting', hint: 'people notice when you walk in' },
 ]
 
 /** Typical notes of perfumes whose 3 main accords include `accord`, with their share. */
@@ -322,7 +322,8 @@ export async function mockInterpret({ text, answers, removed }: InterpretRequest
     const w = word(span).toLowerCase()
     const chosen = answers.clarifications[w]
     const decision = v === 'evening' ? {
-      key: w, ask: 'What kind of evening?', say: 'The evening is {}.', options: EVENING_KINDS,
+      key: w, ask: 'What kind of evening?', say: 'It is for {}.', options: EVENING_KINDS, ui: 'tiles' as const,
+      note: 'Sets the strength for you: a date is noticeable, a party bold, a dinner discreet.',
       value: chosen ?? EVENING_KINDS[0].value, state: (chosen ? 'yours' : 'guess') as 'yours' | 'guess',
     } : undefined
     chips.push({ id: `occasion:${span[0]}`, type: 'occasion', label: v, value: v, score: null, source: 'rule', span, word: word(span), decision })
@@ -340,7 +341,7 @@ export async function mockInterpret({ text, answers, removed }: InterpretRequest
     const value = chosen ?? item.value
     chips.push({ id: `intensity:${span[0]}`, type: 'intensity', label: value, value,
       score: null, source: 'rule', span, word: word(span),
-      decision: { key: w, ask: 'How strong?', say: 'It should be {}.', options: STRENGTHS, value, state: chosen ? 'yours' : 'said' } })
+      decision: { key: w, ask: 'How strong?', say: 'It should be {}.', options: STRENGTHS, value, state: chosen ? 'yours' : 'said', ui: 'range' } })
   }
 
   chips.sort((a, b) => a.span![0] - b.span![0])

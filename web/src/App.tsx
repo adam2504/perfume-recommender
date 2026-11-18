@@ -251,7 +251,22 @@ export default function App() {
       onPick={pick}
       onToggleRemoved={toggleRemoved}
       onBudget={(v) => setSynced('budgetMax', v)}
-      onDecide={(key, value) => setAnswers((prev) => ({ ...prev, clarifications: { ...prev.clarifications, [key]: value } }))}
+      onDecide={(key, value) => {
+        // A strength is a plain swap ("light" -> "strong"): rewrite the word, the text stays the truth.
+        // Other decisions add detail to their word ("evening" -> a date): stored per word.
+        const chip = interp.chips.find((c) => c.decision?.key === key)
+        if (chip?.type === 'intensity' && chip.span) {
+          const [s0, e0] = chip.span
+          setAnswers((prev) => {
+            const clarifications = { ...prev.clarifications }
+            delete clarifications[key]
+            return { ...prev, description: prev.description.slice(0, s0) + value + prev.description.slice(e0), clarifications }
+          })
+          setActive(null)
+          return
+        }
+        setAnswers((prev) => ({ ...prev, clarifications: { ...prev.clarifications, [key]: value } }))
+      }}
       onSubmit={requestSearch}
       loading={loading}
       refineOpen={refineOpen}
@@ -310,23 +325,24 @@ export default function App() {
               <AnimatePresence mode="popLayout" initial={false}>
               {!showResults && (
                 <motion.div key="line" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { delay: 0.15 } }} exit={FADE_OUT}>
-                <FeedforwardLine
-                  reading={interp.reading}
-                  openQuestion={interp.openQuestion}
-                  pending={interp.pending}
-                  onOpenQuestion={() => {
-                    const id = interp.blanks.find((b) => b.key === 'clarify')?.id
-                    if (id) setActive({ id, pinned: true })
-                  }}
-                />
+                {/* Feedforward (Design screen 8): decision lines above the box replace "Searching for...". */}
+                {interp.chips.some((c) => c.decision || c.type === 'budget') ? (
+                  <DecisionList chips={interp.chips} removed={removed} onOpen={(id) => setActive({ id, pinned: true })} />
+                ) : (
+                  <FeedforwardLine
+                    reading={interp.reading}
+                    openQuestion={interp.openQuestion}
+                    pending={interp.pending}
+                    onOpenQuestion={() => {
+                      const id = interp.blanks.find((b) => b.key === 'clarify')?.id
+                      if (id) setActive({ id, pinned: true })
+                    }}
+                  />
+                )}
                 </motion.div>
               )}
               </AnimatePresence>
               {composer}
-              {/* Feedforward: what the engine is about to decide, one statement per decision. */}
-              {!showResults && (
-                <DecisionList chips={interp.chips} removed={removed} onOpen={(id) => setActive({ id, pinned: true })} />
-              )}
               {!showResults && interp.chips.length + interp.blanks.length > 0 && (
                 <div className="flex flex-wrap items-baseline gap-x-2 px-2 text-xs text-muted-foreground">
                   <span>Underlined words are what the engine understood. Hover one to see how it was read and its similarity score.</span>
