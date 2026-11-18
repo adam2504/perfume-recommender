@@ -1,4 +1,4 @@
-# API contract: UI <-> engine (v4.1)
+# API contract: UI <-> engine (v4.2)
 
 Project language: **English**. All values below are the reference dataset's values
 (`data/perfumes.csv`, see `data/README.md`). The UI options use exactly these.
@@ -170,3 +170,14 @@ Response
   (the Python engine must use the same values).
 - `Recommendation.budgetFit` = mu. The UI shows "a bit over budget" when `budgetFit < 1`.
 - Refine budget = slider over the real price histogram + Strict / Around switch, written into the sentence.
+
+### v4.2: three strictness levels, edited from the sentence
+
+| Words in the sentence | Level | Tolerance above the limit |
+|---|---|---|
+| "under $150", "max $150" | strict | 0 (filter) |
+| "around $150", "ideally under $150", "~$150" | around | +25% |
+| "loosely around $150" (third button in the UI) | loose | +50% |
+
+Budget readings carry `tolerance` (0 / 0.25 / 0.5). Hovering the price words in the text box opens
+the price rule card (histogram, slider, three strictness buttons), which rewrites those words.

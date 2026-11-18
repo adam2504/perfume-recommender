@@ -79,6 +79,8 @@ export interface Chip {
    * false/absent = strict ("under $150"). See lib/fuzzy.ts.
    */
   soft?: boolean
+  /** Budget only: tolerance above the limit (0 strict, 0.25 "around", 0.5 "flexible around"). */
+  tolerance?: number
 }
 
 export interface BlankOption {

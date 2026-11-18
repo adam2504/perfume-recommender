@@ -4,7 +4,7 @@
 // the similarity scores are fake. The real engine (SBERT + cosine) replaces this behind the
 // same contract (docs/api-contract.md).
 
-import { budgetFactor, budgetMembership, findBudgets, TIER_PRICE } from '@/lib/fuzzy'
+import { budgetFactor, budgetMembership, findBudgets, LEVEL_PHRASE, LEVEL_TOLERANCE, TIER_PRICE } from '@/lib/fuzzy'
 import { BUDGET_OPTIONS, FAMILY_INFO, OCCASION_INFO, SEASONS, likertToIntensity } from '@/lib/vocab'
 import type {
   Answers,
@@ -217,8 +217,8 @@ export async function mockInterpret({ text, answers, removed }: InterpretRequest
   if (b) {
     taken.push(b.span)
     const v = b.max == null ? null : answers.budgetMax ?? b.max
-    chips.push({ id: 'budget', type: 'budget', soft: b.soft,
-      label: v == null ? 'No limit' : b.soft ? `around $${v} / 100 ml (soft limit)` : `under $${v} / 100 ml (strict)`,
+    chips.push({ id: 'budget', type: 'budget', soft: b.soft, tolerance: LEVEL_TOLERANCE[b.level],
+      label: v == null ? 'No limit' : `${LEVEL_PHRASE[b.level]} $${v} / 100 ml (${b.level})`,
       value: v ?? 'none', score: null, source: 'rule', span: b.span, word: word(b.span) })
   }
 
@@ -324,7 +324,7 @@ function profile(kept: Chip[], a: Answers) {
     gift: audience.includes('gift'),
     intensity: a.intensity ? likertToIntensity(a.intensity) : intensityText ?? null,
     budget: a.budgetMax ?? (typeof budgetChip === 'number' ? budgetChip : null),
-    budgetSoft: a.budgetMax != null ? false : !!budgetReading?.soft,
+    budgetTolerance: a.budgetMax != null ? 0 : budgetReading?.tolerance ?? 0,
   }
 }
 
@@ -345,7 +345,7 @@ function buildReading(kept: Chip[], a: Answers, openVague: string[] = []): strin
     `${/^[aeiou]/i.test(rest) ? 'an' : 'a'} ${rest}${notes.length ? ` with ${notes.join(' and ')}` : ''}`,
     p.seasons.length ? `for ${p.seasons.join(' and ')}` : null,
     p.occasion ? OCCASION_PHRASE[p.occasion] ?? `for ${p.occasion}` : null,
-    p.budget != null ? `${p.budgetSoft ? 'around' : 'under'} $${p.budget}` : null,
+    p.budget != null ? `${p.budgetTolerance >= 0.5 ? 'flexibly around' : p.budgetTolerance > 0 ? 'around' : 'under'} $${p.budget}` : null,
     ...[...p.avoid].map((x) => `no ${x}`),
   ].filter(Boolean).join(', ')
 }
@@ -368,7 +368,7 @@ export async function mockRecommend(req: RecommendRequest): Promise<RecommendRes
   // Budget as a fuzzy set (lib/fuzzy.ts): membership 1 inside, 0 outside, in between for a soft
   // budget a bit exceeded. Perfumes without an exact price use their tier's typical price.
   const fit = (x: Perfume) => p.budget == null ? 1
-    : budgetMembership(x.price ?? TIER_PRICE[x.tier] ?? 140, p.budget, p.budgetSoft)
+    : budgetMembership(x.price ?? TIER_PRICE[x.tier] ?? 140, p.budget, p.budgetTolerance)
   const affordable = (x: Perfume) => fit(x) > 0
   // Rejected: the avoided note is in it, the avoided accord is among its 4 main accords, or one of its
   // 3 main accords belongs to the same family (no "sweet" also means no vanilla-first perfume).

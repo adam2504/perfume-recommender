@@ -7,7 +7,7 @@
 // The phrases written here must be readable by the engine (contract: "Blank options carry the
 // words to write"). They mirror the engine's own "+ field" option texts.
 
-import { findBudgets } from '@/lib/fuzzy'
+import { findBudgets, LEVEL_PHRASE, type BudgetLevel } from '@/lib/fuzzy'
 import type { Chip, ChipType, Span } from '@/types'
 
 export type SyncedKey = 'seasons' | 'occasion' | 'budgetMax'
@@ -16,7 +16,7 @@ export const SYNCED_KEYS: SyncedKey[] = ['seasons', 'occasion', 'budgetMax']
 /** Budget as read in / written to the sentence: "under $150" (strict) or "around $150" (soft). */
 export interface BudgetValue {
   max: number
-  soft: boolean
+  level: BudgetLevel
 }
 
 export interface SyncedValues {
@@ -64,7 +64,7 @@ export function readFields(text: string, chips: Chip[]): SyncedValues {
   return {
     seasons: [...new Set(seasons)],
     occasion: occasion != null ? String(occasion) : null,
-    budgetMax: budget?.max != null ? { max: budget.max, soft: budget.soft } : null,
+    budgetMax: budget?.max != null ? { max: budget.max, level: budget.level } : null,
   }
 }
 
@@ -96,7 +96,7 @@ function phraseFor(key: SyncedKey, value: SyncedValues[SyncedKey]): string | nul
   }
   if (key === 'occasion') return value ? OCCASION_PHRASE[value as string] ?? `for ${value}` : null
   const b = value as BudgetValue | null
-  return b ? `${b.soft ? 'around' : 'under'} $${b.max}` : null
+  return b ? `${LEVEL_PHRASE[b.level]} $${b.max}` : null
 }
 
 /**

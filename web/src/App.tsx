@@ -249,6 +249,7 @@ export default function App() {
       setActive={setActive}
       onPick={pick}
       onToggleRemoved={toggleRemoved}
+      onBudget={(v) => setSynced('budgetMax', v)}
       onSubmit={requestSearch}
       loading={loading}
       refineOpen={refineOpen}

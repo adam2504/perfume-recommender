@@ -21,7 +21,9 @@ import { ReadingMenu } from '@/components/ReadingMenu'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
-import { sameWord } from '@/lib/textFields'
+import { findBudgets, LEVEL_PHRASE, LEVEL_TOLERANCE } from '@/lib/fuzzy'
+import { sameWord, type BudgetValue } from '@/lib/textFields'
+import { BudgetSlider } from '@/questionnaire/BudgetSlider'
 import { cn } from '@/lib/utils'
 import type { Blank, BlankOption, Chip } from '@/types'
 
@@ -49,6 +51,8 @@ interface Props {
   setActive: (a: Active) => void
   onPick: (target: Pick<Blank, 'key' | 'word' | 'span'>, option: BlankOption | null) => void
   onToggleRemoved: (chip: Chip) => void
+  /** Price rule changed from the hover card on the price words (rewrites the sentence). */
+  onBudget: (v: BudgetValue | null) => void
   onSubmit: () => void
   loading: boolean
   refineOpen: boolean
@@ -66,7 +70,18 @@ export function Composer(props: Props) {
   const closeTimer = useRef<number | undefined>(undefined)
 
   // Only decorate ranges that still match the text (it may have changed since the engine answered).
-  const wordChips = chips.filter((c) => c.span && sameWord(value, c.span, c.word))
+  // The price words are read here, from the text itself (same parser as the engine), so the
+  // price card stays anchored while its own changes rewrite the sentence.
+  const budgetNow = findBudgets(value)[0]
+  const budgetChip: Chip | null = budgetNow ? {
+    id: 'budget', type: 'budget', source: 'rule', score: null, span: budgetNow.span, word: budgetNow.text,
+    value: budgetNow.max ?? 'none', soft: budgetNow.soft, tolerance: LEVEL_TOLERANCE[budgetNow.level],
+    label: budgetNow.max == null ? 'No limit' : `${LEVEL_PHRASE[budgetNow.level]} $${budgetNow.max}`,
+  } : null
+  const wordChips = [
+    ...chips.filter((c) => c.type !== 'budget' && c.span && sameWord(value, c.span, c.word)),
+    ...(budgetChip ? [budgetChip] : []),
+  ]
   const wordBlanks = blanks.filter((b) => b.span && sameWord(value, b.span, b.word)).slice(0, MAX_AMBER)
 
   // "+ field" tokens wait for a typing pause, then show (max 3).
@@ -138,7 +153,7 @@ export function Composer(props: Props) {
 
   // ---------- popover content ----------
 
-  const activeChip = chips.find((c) => c.id === active?.id)
+  const activeChip = wordChips.find((c) => c.id === active?.id)
   const activeBlank = blanks.find((b) => b.id === active?.id)
   // Virtual anchor: the popover positions itself under the active word in the mirror.
   const activeIdRef = useRef<string | null>(null)
@@ -258,7 +273,9 @@ export function Composer(props: Props) {
         <PopoverContent
           align="start"
           sideOffset={8}
-          className={activeChip ? 'w-64' : undefined}
+          className={activeChip?.type === 'budget' ? 'w-80' : activeChip ? 'w-64' : undefined}
+          // Using a control inside the card pins it, so dragging the slider out of it keeps it open.
+          onPointerDownCapture={() => active && !active.pinned && setActive({ id: active.id, pinned: true })}
           // Hover must not steal the focus while the user types. Click/keyboard may.
           onOpenAutoFocus={(e) => !active?.pinned && e.preventDefault()}
           onCloseAutoFocus={(e) => {
@@ -268,7 +285,16 @@ export function Composer(props: Props) {
           onMouseEnter={() => window.clearTimeout(closeTimer.current)}
           onMouseLeave={scheduleClose}
         >
-          {activeChip && (
+          {activeChip?.type === 'budget' && (
+            // The price is a rule the user tunes, not just a reading: edit it right here.
+            <BudgetSlider
+              compact
+              title="Price rule"
+              value={budgetNow?.max != null ? { max: budgetNow.max, level: budgetNow.level } : null}
+              onCommit={props.onBudget}
+            />
+          )}
+          {activeChip && activeChip.type !== 'budget' && (
             <ReadingMenu
               chip={activeChip}
               removed={removed.includes(activeChip.id)}
@@ -294,7 +320,7 @@ export function Composer(props: Props) {
 }
 
 /** Ids of things that ask the user something: vague words and missing-field tokens. */
-const isAsk = (id: string | null) => !!id && (id.startsWith('clarify:') || id.startsWith('field:'))
+const isAsk = (id: string | null) => !!id && (id.startsWith('clarify:') || id.startsWith('field:') || id === 'budget')
 
 /**
  * Split the text into plain parts and decorated parts.
