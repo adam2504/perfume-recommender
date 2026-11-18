@@ -1,13 +1,13 @@
 // Feedforward lines ABOVE the text box (Design screen 8): what the engine is about to decide,
 // one short line per decision with an icon, the value (dotted underline) and a state tag.
-// They replace the single "Searching for..." line. Clicking a line opens the word's card.
+// They replace the single "Searching for..." line (its sparkle stays only while nothing is read yet).
+// Clicking a line opens the word's card.
 
-import { Gauge, Moon, Sparkles, Tag, type LucideIcon } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { ICONS } from '@/lib/icons'
 import { STATE_LABEL } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import type { Chip } from '@/types'
-
-const ICON: Partial<Record<Chip['type'], LucideIcon>> = { accord: Sparkles, occasion: Moon, intensity: Gauge, budget: Tag }
 
 interface Props {
   chips: Chip[]
@@ -24,12 +24,14 @@ export function DecisionList({ chips, removed, onOpen }: Props) {
     if (c.decision) {
       const d = c.decision
       const [before, after] = d.say.split('{}')
-      lines.push({ id: c.id, icon: ICON[c.type] ?? Sparkles, before, after, state: d.state,
-        value: d.options.find((o) => o.value === d.value)?.label ?? d.value })
+      const opt = d.options.find((o) => o.value === d.value)
+      // Icon of what was decided (citrus, a date...), else of the kind of reading.
+      const icon = (opt?.icon && ICONS[opt.icon]) || ICONS[c.type] || ICONS.accord
+      lines.push({ id: c.id, icon, before, after, state: d.state, value: opt?.label ?? d.value })
     } else if (c.type === 'budget') {
       // The price rule, as in the mockup: "Ideally up to $150 · from your words".
       const strict = !c.tolerance
-      lines.push({ id: c.id, icon: Tag, state: 'said', after: '',
+      lines.push({ id: c.id, icon: ICONS.budget, state: 'said', after: '',
         before: c.value === 'none' ? 'No price ' : strict ? 'Up to ' : 'Ideally up to ',
         value: c.value === 'none' ? 'limit' : `$${c.value}` })
     }

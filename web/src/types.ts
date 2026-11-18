@@ -132,6 +132,8 @@ export interface BlankOption {
    * Missing = no text change (e.g. "Skip"): the answer goes to `answers` instead.
    */
   text?: string
+  /** Icon name (see web/src/lib/icons.ts), e.g. "citrus", "water". */
+  icon?: string
 }
 
 /**

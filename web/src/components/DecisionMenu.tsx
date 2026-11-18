@@ -4,13 +4,12 @@
 // - range : ordered stops on a slider, e.g. "light" (Skin scent, Moderate, Projecting)
 // - tiles : icon tiles, e.g. "evening" (Date, Party, Dinner)
 
-import { Check, Heart, PartyPopper, UtensilsCrossed, X, type LucideIcon } from 'lucide-react'
+import { Check, X } from 'lucide-react'
 import { Slider as SliderPrimitive } from 'radix-ui'
+import { ICONS } from '@/lib/icons'
 import { STATE_LABEL } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import type { Chip, Decision } from '@/types'
-
-const ICONS: Record<string, LucideIcon> = { heart: Heart, party: PartyPopper, dinner: UtensilsCrossed }
 
 interface Props {
   chip: Chip
@@ -73,6 +72,14 @@ function ListBody({ d, onPick }: BodyProps) {
             )}
           >
             <Check className={cn('size-3.5 shrink-0 text-brand', !on && 'invisible')} aria-hidden />
+            {o.icon && ICONS[o.icon] && (() => {
+              const Icon = ICONS[o.icon]
+              return (
+                <span className={cn('flex size-7 shrink-0 items-center justify-center rounded-md', on ? 'bg-brand/15 text-brand' : 'bg-muted text-muted-foreground')}>
+                  <Icon className="size-4" aria-hidden />
+                </span>
+              )
+            })()}
             <span className="flex min-w-0 flex-1 flex-col">
               <span className={cn(on && 'font-medium')}>{o.label}</span>
               {o.hint && <span className="truncate text-xs text-muted-foreground">{o.hint}</span>}

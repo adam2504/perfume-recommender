@@ -69,26 +69,26 @@ const VAGUE_WORDS: Record<string, Pick<Blank, 'question' | 'options'>> = {
   fresh: {
     question: 'What kind of fresh?',
     options: [
-      { label: 'Citrus', value: 'citrus', hint: 'lemon, bergamot, grapefruit', text: 'citrusy' },
-      { label: 'Sea & clean water', value: 'aquatic', hint: FAMILY_INFO.Aquatic.examples, text: 'aquatic' },
-      { label: 'Herbs & lavender', value: 'herbal', hint: FAMILY_INFO.Aromatic.examples, text: 'herbal' },
-      { label: 'Clean and soapy', value: 'soapy', hint: 'soap, linen, white musk', text: 'clean' },
+      { label: 'Citrus', icon: 'citrus', value: 'citrus', hint: 'lemon, bergamot, grapefruit', text: 'citrusy' },
+      { label: 'Sea & clean water', icon: 'water', value: 'aquatic', hint: FAMILY_INFO.Aquatic.examples, text: 'aquatic' },
+      { label: 'Herbs & lavender', icon: 'leaf', value: 'herbal', hint: FAMILY_INFO.Aromatic.examples, text: 'herbal' },
+      { label: 'Clean and soapy', icon: 'clean', value: 'soapy', hint: 'soap, linen, white musk', text: 'clean' },
     ],
   },
   warm: {
     question: 'What kind of warm?',
     options: [
-      { label: 'Warm & spicy', value: 'warm spicy', hint: FAMILY_INFO['Amber & Spicy'].examples, text: 'spicy' },
-      { label: 'Woody', value: 'woody', hint: FAMILY_INFO.Woody.examples, text: 'woody' },
-      { label: 'Sweet & edible', value: 'sweet', hint: FAMILY_INFO.Gourmand.examples, text: 'sweet' },
+      { label: 'Warm & spicy', icon: 'flame', value: 'warm spicy', hint: FAMILY_INFO['Amber & Spicy'].examples, text: 'spicy' },
+      { label: 'Woody', icon: 'tree', value: 'woody', hint: FAMILY_INFO.Woody.examples, text: 'woody' },
+      { label: 'Sweet & edible', icon: 'candy', value: 'sweet', hint: FAMILY_INFO.Gourmand.examples, text: 'sweet' },
     ],
   },
   elegant: {
     question: 'Elegant how?',
     options: [
-      { label: 'Flowers', value: 'floral', hint: FAMILY_INFO.Floral.examples, text: 'floral' },
-      { label: 'Refined woods', value: 'woody', hint: 'vetiver, cedar, sandalwood', text: 'woody' },
-      { label: 'Soft & powdery', value: 'powdery', hint: 'iris, violet, makeup powder', text: 'powdery' },
+      { label: 'Flowers', icon: 'flower', value: 'floral', hint: FAMILY_INFO.Floral.examples, text: 'floral' },
+      { label: 'Refined woods', icon: 'tree', value: 'woody', hint: 'vetiver, cedar, sandalwood', text: 'woody' },
+      { label: 'Soft & powdery', icon: 'feather', value: 'powdery', hint: 'iris, violet, makeup powder', text: 'powdery' },
     ],
   },
 }
@@ -277,7 +277,7 @@ export async function mockInterpret({ text, answers, removed }: InterpretRequest
     const before = /([\p{L}-]+)[\s,]*$/u.exec(text.slice(0, span[0]))?.[1].toLowerCase()
     if (before && (before in ALIASES || before in cat.vocab.accords)) continue
     const options = VAGUE_WORDS[key].options
-      .map((o) => ({ label: o.label, value: String(o.value), hint: o.hint, score: fakeScore(`${key}:${o.value}`, 0.55, 0.9) }))
+      .map((o) => ({ label: o.label, value: String(o.value), hint: o.hint, icon: o.icon, score: fakeScore(`${key}:${o.value}`, 0.55, 0.9) }))
       .sort((a, b) => b.score - a.score)
     const chosen = answers.clarifications[key]
     const value = chosen ?? options[0].value

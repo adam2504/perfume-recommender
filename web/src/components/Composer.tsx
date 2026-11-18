@@ -35,6 +35,7 @@ export type Active = { id: string; pinned: boolean } | null
 const TEXT = 'w-full px-5 pt-4 pb-2 font-sans text-base leading-7 whitespace-pre-wrap break-words'
 const OPEN_DELAY = 120
 const CLOSE_DELAY = 220
+const PINNED_CLOSE_DELAY = 450 // a clicked card waits a bit longer before closing
 // Design rules, so the box never looks like a form:
 const MAX_AMBER = 2 // vague words flagged at the same time
 const MAX_TOKENS = 3 // "+ field" tokens at the same time
@@ -106,21 +107,30 @@ export function Composer(props: Props) {
   }
   useEffect(() => clearTimers, [])
 
-  // Latest `active`, readable from timers (a timer created before a click must not close
-  // the popover that the click pinned in the meantime).
+  // Latest `active`, readable from timers.
   const latest = useRef<Active>(active)
   useLayoutEffect(() => {
     latest.current = active
     if (active?.pinned) clearTimers()
   }, [active])
 
+  // Pointer held down inside the card (e.g. dragging the price slider): never close meanwhile.
+  const dragging = useRef(false)
+  useEffect(() => {
+    const up = () => { dragging.current = false }
+    window.addEventListener('pointerup', up)
+    return () => window.removeEventListener('pointerup', up)
+  }, [])
+
+  // Leaving the word and the card closes it, also after a click (a click no longer locks it).
+  // A clicked card just waits a little longer, so moving the mouse into it is easy.
   const scheduleClose = () => {
-    if (latest.current?.pinned) return
     window.clearTimeout(openTimer.current)
     window.clearTimeout(closeTimer.current)
     closeTimer.current = window.setTimeout(() => {
-      if (!latest.current?.pinned) setActive(null)
-    }, CLOSE_DELAY)
+      if (dragging.current) return scheduleClose()
+      setActive(null)
+    }, latest.current?.pinned ? PINNED_CLOSE_DELAY : CLOSE_DELAY)
   }
 
   /** Id of the decorated word/token under the pointer, if any. */
@@ -140,11 +150,10 @@ export function Composer(props: Props) {
     if (textareaRef.current) textareaRef.current.style.cursor = isAsk(id) || wordChips.some((c) => c.id === id && c.decision) ? 'pointer' : ''
     if (!id) return scheduleClose()
     window.clearTimeout(closeTimer.current)
-    if (latest.current?.pinned || latest.current?.id === id) return
+    if (latest.current?.id === id) return
+    // Hovering another word switches to it, even if the current card was opened by a click.
     window.clearTimeout(openTimer.current)
-    openTimer.current = window.setTimeout(() => {
-      if (!latest.current?.pinned) setActive({ id, pinned: false })
-    }, OPEN_DELAY)
+    openTimer.current = window.setTimeout(() => setActive({ id, pinned: false }), OPEN_DELAY)
   }
 
   function handleClick(e: React.MouseEvent) {
@@ -156,12 +165,17 @@ export function Composer(props: Props) {
 
   // ---------- popover content ----------
 
-  const activeChip = wordChips.find((c) => c.id === active?.id)
-  const activeBlank = blanks.find((b) => b.id === active?.id)
+  // The card keeps showing the last word while it animates out (closing must not empty it).
+  const [shownId, setShownId] = useState<string | null>(null)
+  if (active && active.id !== shownId) setShownId(active.id)
+  const activeChip = wordChips.find((c) => c.id === shownId)
+  const activeBlank = blanks.find((b) => b.id === shownId)
+  const open = !!active && !!(wordChips.some((c) => c.id === active.id) || blanks.some((b) => b.id === active.id))
   // Virtual anchor: the popover positions itself under the active word in the mirror.
+  // It keeps the last word while closing, so the card fades out in place instead of jumping.
   const activeIdRef = useRef<string | null>(null)
   useLayoutEffect(() => {
-    activeIdRef.current = active?.id ?? null
+    if (active) activeIdRef.current = active.id
   }, [active])
   const anchorRef = useRef({
     getBoundingClientRect: () => {
@@ -271,14 +285,22 @@ export function Composer(props: Props) {
       </div>
 
       {/* ONE popover for every word/token, anchored on the active one. */}
-      <Popover open={!!(activeChip || activeBlank)} onOpenChange={(o) => !o && setActive(null)}>
+      <Popover open={open} onOpenChange={(o) => !o && setActive(null)}>
         <PopoverAnchor virtualRef={anchorRef} />
         <PopoverContent
           align="start"
           sideOffset={8}
-          className={activeChip?.type === 'budget' || activeChip?.decision ? 'w-80' : activeChip ? 'w-64' : undefined}
+          className={cn(
+            // Motion (in): fade + slight rise + scale from 97%, 200 ms ease-out.
+            // Motion (out): faster fade + scale to 97%, 150 ms, so leaving feels responsive.
+            'duration-200 ease-out data-[state=closed]:duration-150 data-[state=open]:slide-in-from-top-1 data-[state=closed]:slide-out-to-top-1 data-[state=open]:zoom-in-[0.97] data-[state=closed]:zoom-out-[0.97]',
+            activeChip?.type === 'budget' || activeChip?.decision ? 'w-80' : activeChip ? 'w-64' : undefined,
+          )}
           // Using a control inside the card pins it, so dragging the slider out of it keeps it open.
-          onPointerDownCapture={() => active && !active.pinned && setActive({ id: active.id, pinned: true })}
+          onPointerDownCapture={() => {
+            dragging.current = true
+            if (active && !active.pinned) setActive({ id: active.id, pinned: true })
+          }}
           // Hover must not steal the focus while the user types. Click/keyboard may.
           onOpenAutoFocus={(e) => !active?.pinned && e.preventDefault()}
           onCloseAutoFocus={(e) => {
