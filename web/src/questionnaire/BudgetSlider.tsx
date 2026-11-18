@@ -21,7 +21,6 @@ const SCALE = hist.bins.length * STEP // $0 .. $420, the last bar is "$400 and m
 const FIRST = hist.bins.findIndex((c) => c > 0)
 const START = FIRST * STEP
 const MIN = START
-const DEFAULT = Math.round(hist.median / 10) * 10
 const LEVELS: { value: BudgetLevel; label: string }[] = [
   { value: 'strict', label: 'Strict max' },
   { value: 'around', label: 'Around' },
@@ -51,7 +50,8 @@ export function BudgetSlider({ title, value, onCommit, compact }: Props) {
   const tolerance = LEVEL_TOLERANCE[level]
   // Clamp to the slider range: while typing "around $120" the text briefly says "$12", and an
   // out-of-range value made the slider correct itself on every render (update loop).
-  const shown = Math.min(SCALE, Math.max(MIN, max ?? DEFAULT))
+  // No limit = everything fits: handle at the far right, all bars full.
+  const shown = Math.min(SCALE, Math.max(MIN, max ?? SCALE))
   const top = Math.round(shown * (1 + tolerance))
   // The last bar / the end of the slider is "$400 and more": it means no limit.
   const set = (v: number, l: BudgetLevel = level) => onCommit({ max: v >= SCALE ? null : Math.max(MIN, v), level: l })
@@ -101,7 +101,7 @@ export function BudgetSlider({ title, value, onCommit, compact }: Props) {
             const target = Math.min(SCALE, (i + 1) * STEP)
             // Preview: while hovering, show the chart as if the limit were this column.
             const limit = hover != null ? Math.min(SCALE, (hover + 1) * STEP) : max == null ? null : shown
-            const mu = limit == null ? 0 : budgetMembership(mid(i), limit, tolerance)
+            const mu = limit == null || limit >= SCALE ? 1 : budgetMembership(mid(i), limit, tolerance)
             // The $400+ bin sums every expensive perfume: cap it at the tallest regular bin.
             const h = count === 0 ? 1 : Math.max(4, (Math.min(count, peak) / peak) * 80)
             return (
@@ -140,7 +140,7 @@ export function BudgetSlider({ title, value, onCommit, compact }: Props) {
           set(v)
         }}
         aria-label={title}
-        className={cn('relative flex h-5 w-full cursor-pointer touch-none items-center select-none', max == null && 'opacity-50')}
+        className="relative flex h-5 w-full cursor-pointer touch-none items-center select-none"
       >
         <SliderPrimitive.Track className="relative h-1 grow rounded-full bg-muted">
           <SliderPrimitive.Range className="absolute h-full rounded-full bg-brand" />
