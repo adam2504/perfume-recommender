@@ -72,7 +72,8 @@ export function BudgetSlider({ title, value, onCommit, compact }: Props) {
       </p>
 
       {/* Histogram: one bar per $20 of real prices. Click a bar to put the limit at its top. */}
-      <div className={cn('flex items-end gap-[3px]', compact ? 'h-14' : 'h-20')}>
+      {/* No gaps between columns: the cursor never leaves a button while moving across the chart. */}
+      <div className={cn('flex cursor-pointer items-end', compact ? 'h-14' : 'h-20')}>
         {hist.bins.map((count, i) => {
           const mu = max == null ? 1 : budgetMembership(mid(i), shown, tolerance)
           const target = Math.min(SCALE, (i + 1) * STEP)
@@ -83,11 +84,11 @@ export function BudgetSlider({ title, value, onCommit, compact }: Props) {
               aria-label={`Set the price limit to ${money(target)} (${count} perfumes between $${i * STEP} and $${(i + 1) * STEP})`}
               onClick={() => set(target)}
               // The whole column lights up on hover, so even a tiny bar shows clearly where the cursor is.
-              className="group flex h-full flex-1 cursor-pointer items-end rounded-[4px] outline-none transition-colors hover:bg-foreground/[0.06] focus-visible:bg-foreground/[0.06]"
+              className="group flex h-full flex-1 cursor-pointer items-end outline-none transition-colors hover:bg-foreground/10 focus-visible:bg-foreground/10"
             >
               <span
                 className={cn(
-                  'block w-full rounded-t-[3px] transition-[background-color,opacity] group-hover:opacity-100 group-focus-visible:ring-2 group-focus-visible:ring-ring',
+                  'block w-full rounded-t-[2px] transition-[background-color,opacity] group-hover:opacity-100 group-focus-visible:ring-2 group-focus-visible:ring-ring',
                   max == null ? 'bg-muted-foreground/25 group-hover:bg-brand/60' : mu > 0 ? 'bg-brand' : 'bg-muted group-hover:bg-brand/30',
                 )}
                 style={{
