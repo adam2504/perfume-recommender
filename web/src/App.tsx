@@ -287,8 +287,10 @@ export default function App() {
               - the box keeps the same width in both states, so its text never stretches. */}
           <main
             className={cn(
-              'relative mx-auto flex max-w-5xl flex-col px-6 pb-24',
-              showResults ? 'gap-6 pt-2' : 'min-h-[75svh] justify-center gap-4',
+              'relative mx-auto flex max-w-5xl flex-col px-6',
+              // Start screen: centred in the whole viewport. Height = screen minus the header,
+              // and the same bottom padding as the header height, so the middle is the screen's middle.
+              showResults ? 'gap-6 pt-2 pb-24' : 'min-h-[calc(100svh-3.5rem)] justify-center gap-4 pb-14',
             )}
           >
             <AnimatePresence mode="popLayout" initial={false}>

@@ -1,28 +1,30 @@
-// Fuzzy price rule (idea: Peiling Jiang's "fuzzy UI", layout: Design screen 6).
-// A slider over the histogram of the dataset's real prices, and three strictness levels:
-// - Strict: bars after the limit go grey (filtered out).
-// - Around / the loosest level: bars after the limit fade out (tolerance +25% / +50%, lib/fuzzy.ts).
-// Used in two places: the hover card on the price words of the sentence (compact) and Refine.
-// The value is written into the sentence, as "under $150", "around $150" or the loosest phrase.
+// Fuzzy price rule (idea: Peiling Jiang's "fuzzy UI", look: Design screens 6 and 7).
+// Histogram of the dataset's real prices (click a bar = set the limit there), a slider with the
+// ideal handle and a marker for the tolerance limit, a price axis, and a segmented switch:
+// - Strict: bars after the limit go pale (filtered out).
+// - Around / the loosest level: bars after the limit fade (tolerance +25% / +50%, lib/fuzzy.ts).
+// Used in the hover card on the price words of the sentence (compact) and in Refine.
+// The value is written into the sentence ("under $150", "around $150", ...).
 
+import { Slider as SliderPrimitive, ToggleGroup as ToggleGroupPrimitive } from 'radix-ui'
 import { useState } from 'react'
-import { Button } from '@/components/ui/button'
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
-import { Slider } from '@/components/ui/slider'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Field, FieldLabel } from '@/components/ui/field'
 import hist from '@/data/price_histogram.json'
 import { budgetMembership, LEVEL_TOLERANCE, type BudgetLevel } from '@/lib/fuzzy'
 import type { BudgetValue } from '@/lib/textFields'
 import { cn } from '@/lib/utils'
 
-const MIN = 20
-const MAX = 400 // the last bar is "$400 and more"
+const STEP = hist.step // $20 per bar
+const SCALE = hist.bins.length * STEP // $0 .. $420, the last bar is "$400 and more"
+const MIN = 10
 const DEFAULT = Math.round(hist.median / 10) * 10
 const LEVELS: { value: BudgetLevel; label: string }[] = [
-  { value: 'strict', label: 'Strict' },
+  { value: 'strict', label: 'Strict max' },
   { value: 'around', label: 'Around' },
   { value: 'flexible', label: 'Flexible' },
 ]
+const pos = (v: number) => `${(Math.min(v, SCALE) / SCALE) * 100}%`
+const money = (v: number) => (v >= SCALE - STEP ? `$${SCALE - STEP}+` : `$${v}`)
 
 interface Props {
   title: string
@@ -44,88 +46,133 @@ export function BudgetSlider({ title, value, onCommit, compact }: Props) {
   const tolerance = LEVEL_TOLERANCE[level]
   // Clamp to the slider range: while typing "around $120" the text briefly says "$12", and an
   // out-of-range value made the slider correct itself on every render (update loop).
-  const shown = Math.min(MAX, Math.max(MIN, max ?? DEFAULT))
+  const shown = Math.min(SCALE, Math.max(MIN, max ?? DEFAULT))
   const top = Math.round(shown * (1 + tolerance))
+  const set = (v: number, l: BudgetLevel = level) => onCommit({ max: Math.max(MIN, v), level: l })
 
   // How many priced perfumes fit fully / stay in the tolerance zone (from the histogram).
-  const mid = (i: number) => (i + 0.5) * hist.step
+  const mid = (i: number) => (i + 0.5) * STEP
   const fullCount = hist.bins.reduce((n, c, i) => n + (mid(i) <= shown ? c : 0), 0)
   const softCount = hist.bins.reduce((n, c, i) => n + (mid(i) > shown && budgetMembership(mid(i), shown, tolerance) > 0 ? c : 0), 0)
+  const peak = Math.max(...hist.bins)
 
   return (
-    <Field className={cn(compact && 'gap-2')}>
+    <Field className={cn('gap-3', compact && 'gap-2.5')}>
       {!compact && <FieldLabel>{title}</FieldLabel>}
 
-      {/* Summary in words (Design): the rule, before the chart. */}
+      {/* Summary in words: the rule, before the chart. */}
       <p className="text-sm">
         {max == null ? (
-          <span className="text-muted-foreground">No price limit</span>
+          <span className="text-muted-foreground">No price limit. Click a bar or drag to set one.</span>
         ) : level === 'strict' ? (
-          <>Up to <strong>${shown}</strong>, nothing above</>
+          <>Up to <strong>{money(shown)}</strong>, nothing above <span className="text-muted-foreground">/ 100 ml</span></>
         ) : (
-          <>Ideally up to <strong>${shown}</strong>, flexible to around <strong>${top}</strong></>
+          <>Ideally up to <strong>{money(shown)}</strong>, flexible to ~<strong>{money(top)}</strong> <span className="text-muted-foreground">/ 100 ml</span></>
         )}
-        <span className="text-muted-foreground"> / 100 ml</span>
       </p>
 
-      {/* Histogram of the real prices. Colour = membership to "within budget". */}
-      <div aria-hidden className={cn('flex items-end gap-0.5 px-1.5', compact ? 'h-12' : 'h-16')}>
+      {/* Histogram: one bar per $20 of real prices. Click a bar to put the limit at its top. */}
+      <div className={cn('flex items-end gap-[3px]', compact ? 'h-14' : 'h-20')}>
         {hist.bins.map((count, i) => {
           const mu = max == null ? 1 : budgetMembership(mid(i), shown, tolerance)
+          const target = Math.min(SCALE, (i + 1) * STEP)
           return (
-            <div
+            <button
               key={i}
-              className={cn('flex-1 rounded-t-sm transition-colors', max == null ? 'bg-muted-foreground/25' : mu > 0 ? 'bg-brand' : 'bg-muted')}
-              style={{
-                height: `${Math.max(4, (count / Math.max(...hist.bins)) * 100)}%`,
-                opacity: max != null && mu > 0 && mu < 1 ? 0.25 + 0.6 * mu : 1,
-              }}
-            />
+              type="button"
+              aria-label={`Set the price limit to ${money(target)} (${count} perfumes between $${i * STEP} and $${(i + 1) * STEP})`}
+              onClick={() => set(target)}
+              className="group flex h-full flex-1 cursor-pointer items-end outline-none"
+            >
+              <span
+                className={cn(
+                  'block w-full rounded-t-[3px] transition-[background-color,opacity] group-hover:opacity-100 group-focus-visible:ring-2 group-focus-visible:ring-ring',
+                  max == null ? 'bg-muted-foreground/25 group-hover:bg-brand/60' : mu > 0 ? 'bg-brand' : 'bg-muted group-hover:bg-brand/30',
+                )}
+                style={{
+                  height: `${Math.max(6, (count / peak) * 100)}%`,
+                  opacity: max != null && mu > 0 && mu < 1 ? 0.3 + 0.5 * mu : undefined,
+                }}
+              />
+            </button>
           )
         })}
       </div>
 
-      <Slider
-        min={MIN}
-        max={MAX}
+      {/* Slider: thin track, filled up to the ideal limit, faded up to the tolerance limit. */}
+      <SliderPrimitive.Root
+        min={0}
+        max={SCALE}
         step={10}
         value={[shown]}
-        aria-label={title}
-        aria-valuetext={max == null ? 'No limit' : `Ideal budget ${shown} dollars, ${level}`}
         onValueChange={([v]) => v !== shown && setDrag({ v, from: valueKey })}
         onValueCommit={([v]) => {
           setDrag(null)
-          onCommit({ max: v, level })
+          set(v)
         }}
-        className={cn(max == null && 'opacity-50')}
-      />
-
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <ToggleGroup
-          type="single"
-          variant="outline"
-          size="sm"
-          aria-label="How strict is your budget?"
-          value={max == null ? '' : level}
-          onValueChange={(v) => v && onCommit({ max: shown, level: v as BudgetLevel })}
-        >
-          {LEVELS.map((l) => <ToggleGroupItem key={l.value} value={l.value}>{l.label}</ToggleGroupItem>)}
-        </ToggleGroup>
-        {max != null && (
-          <Button variant="link" size="xs" className="h-auto px-0 text-muted-foreground" onClick={() => onCommit(null)}>
-            No limit
-          </Button>
+        aria-label={title}
+        className={cn('relative flex h-5 w-full cursor-pointer touch-none items-center select-none', max == null && 'opacity-50')}
+      >
+        <SliderPrimitive.Track className="relative h-1 grow rounded-full bg-muted">
+          <SliderPrimitive.Range className="absolute h-full rounded-full bg-brand" />
+          {max != null && tolerance > 0 && (
+            <span aria-hidden className="absolute h-full bg-brand/30" style={{ left: pos(shown), width: `calc(${pos(top)} - ${pos(shown)})` }} />
+          )}
+        </SliderPrimitive.Track>
+        {/* Second handle (Design): where the tolerance ends. Set by the switch below. */}
+        {max != null && tolerance > 0 && (
+          <span aria-hidden className="pointer-events-none absolute size-3.5 -translate-x-1/2 rounded-full border-2 border-brand/50 bg-background" style={{ left: pos(top) }} />
         )}
+        <SliderPrimitive.Thumb
+          aria-valuetext={max == null ? 'No limit' : `Ideal budget ${shown} dollars, ${level}`}
+          className="block size-4 cursor-pointer rounded-full border-2 border-brand bg-background shadow-sm transition-shadow outline-none hover:ring-4 hover:ring-brand/15 focus-visible:ring-4 focus-visible:ring-brand/30"
+        />
+      </SliderPrimitive.Root>
+
+      {/* Price axis. */}
+      <div aria-hidden className="relative -mt-1.5 h-4 text-[10px] text-muted-foreground tabular-nums">
+        {[0, 100, 200, 300, SCALE - STEP].map((v, i, a) => (
+          <span key={v} className={cn('absolute', i === 0 ? '' : i === a.length - 1 ? '-translate-x-full' : '-translate-x-1/2')} style={{ left: pos(v === SCALE - STEP ? SCALE : v) }}>
+            {money(v)}
+          </span>
+        ))}
       </div>
 
-      {/* Legend (Design): explains the rule without the word "fuzzy". */}
-      <FieldDescription className="text-xs">
-        {max == null
-          ? `Drag to set a budget. ${hist.count} perfumes have a known price (median $${Math.round(hist.median)}).`
-          : level === 'strict'
-            ? `${fullCount} of ${hist.count} priced perfumes fit. Anything above $${shown} is left out.`
-            : `${fullCount} priced perfumes fit. ${softCount} more up to $${top} are still considered, ranked a little lower.`}
-      </FieldDescription>
+      {/* Strictness: segmented control (Design). */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <ToggleGroupPrimitive.Root
+          type="single"
+          aria-label="How strict is your budget?"
+          value={max == null ? '' : level}
+          onValueChange={(v) => v && set(shown, v as BudgetLevel)}
+          className="inline-flex rounded-full bg-muted p-0.5"
+        >
+          {LEVELS.map((l) => (
+            <ToggleGroupPrimitive.Item
+              key={l.value}
+              value={l.value}
+              className="h-7 cursor-pointer rounded-full px-3 text-xs font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm"
+            >
+              {l.label}
+            </ToggleGroupPrimitive.Item>
+          ))}
+        </ToggleGroupPrimitive.Root>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {max == null ? `${hist.count} priced` : level === 'strict' ? `${fullCount} fit` : `${fullCount} fit · ${softCount} more stay in`}
+        </span>
+      </div>
+
+      {/* Legend (Design): explains the colours without the word "fuzzy". */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+        <span className="flex items-center gap-1"><span className="size-2 rounded-[2px] bg-brand" />Fits</span>
+        {level !== 'strict' && <span className="flex items-center gap-1"><span className="size-2 rounded-[2px] bg-brand/40" />Ranked a little lower</span>}
+        <span className="flex items-center gap-1"><span className="size-2 rounded-[2px] bg-muted-foreground/25" />Left out</span>
+        {max != null && (
+          <button type="button" className="ml-auto cursor-pointer underline-offset-2 hover:underline" onClick={() => onCommit(null)}>
+            Remove the limit
+          </button>
+        )}
+      </div>
     </Field>
   )
 }
