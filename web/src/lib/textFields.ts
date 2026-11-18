@@ -15,7 +15,8 @@ export const SYNCED_KEYS: SyncedKey[] = ['seasons', 'occasion', 'budgetMax']
 
 /** Budget as read in / written to the sentence: "under $150" (strict) or "around $150" (soft). */
 export interface BudgetValue {
-  max: number
+  /** null = "no budget limit" (answered, no filter). */
+  max: number | null
   level: BudgetLevel
 }
 
@@ -64,7 +65,7 @@ export function readFields(text: string, chips: Chip[]): SyncedValues {
   return {
     seasons: [...new Set(seasons)],
     occasion: occasion != null ? String(occasion) : null,
-    budgetMax: budget?.max != null ? { max: budget.max, level: budget.level } : null,
+    budgetMax: budget ? { max: budget.max, level: budget.level } : null,
   }
 }
 
@@ -96,7 +97,8 @@ function phraseFor(key: SyncedKey, value: SyncedValues[SyncedKey]): string | nul
   }
   if (key === 'occasion') return value ? OCCASION_PHRASE[value as string] ?? `for ${value}` : null
   const b = value as BudgetValue | null
-  return b ? `${LEVEL_PHRASE[b.level]} $${b.max}` : null
+  if (!b) return null
+  return b.max == null ? 'no budget limit' : `${LEVEL_PHRASE[b.level]} $${b.max}`
 }
 
 /**

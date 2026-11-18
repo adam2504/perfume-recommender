@@ -46,13 +46,15 @@ export function BudgetSlider({ title, value, onCommit, compact }: Props) {
   const [drag, setDrag] = useState<{ v: number; from: string } | null>(null)
   const draft = drag && drag.from === valueKey ? drag.v : null
   const max = draft ?? value?.max ?? null
-  const level = value?.level ?? 'around' // a rough answer is the default, as in the demo
+  // A rough answer is the default, as in the demo (also when coming back from "no limit").
+  const level = value?.max != null ? value.level : 'around'
   const tolerance = LEVEL_TOLERANCE[level]
   // Clamp to the slider range: while typing "around $120" the text briefly says "$12", and an
   // out-of-range value made the slider correct itself on every render (update loop).
   const shown = Math.min(SCALE, Math.max(MIN, max ?? DEFAULT))
   const top = Math.round(shown * (1 + tolerance))
-  const set = (v: number, l: BudgetLevel = level) => onCommit({ max: Math.max(MIN, v), level: l })
+  // The last bar / the end of the slider is "$400 and more": it means no limit.
+  const set = (v: number, l: BudgetLevel = level) => onCommit({ max: v >= SCALE ? null : Math.max(MIN, v), level: l })
 
   // How many priced perfumes fit fully / stay in the tolerance zone (from the histogram).
   const mid = (i: number) => (i + 0.5) * STEP
@@ -90,7 +92,7 @@ export function BudgetSlider({ title, value, onCommit, compact }: Props) {
             )}
             style={{ left: hover - FIRST < 3 ? pos(hover * STEP) : hover > hist.bins.length - 4 ? pos((hover + 1) * STEP) : pos((hover + 0.5) * STEP) }}
           >
-            Limit {money(Math.min(SCALE, (hover + 1) * STEP))} · {hist.bins.slice(0, hover + 1).reduce((a, b) => a + b, 0)} perfumes
+            {hover === hist.bins.length - 1 ? `No limit · all ${hist.count} perfumes` : `Limit ${money((hover + 1) * STEP)} · ${hist.bins.slice(0, hover + 1).reduce((a, b) => a + b, 0)} perfumes`}
           </span>
         )}
         <div className="flex h-[88px] cursor-pointer items-end border-b border-[#EFEAE3]">
@@ -106,7 +108,7 @@ export function BudgetSlider({ title, value, onCommit, compact }: Props) {
               <button
                 key={i}
                 type="button"
-                aria-label={`Set the price limit to ${money(target)} (${count} perfumes between $${i * STEP} and $${(i + 1) * STEP})`}
+                aria-label={`${i === hist.bins.length - 1 ? 'Remove the price limit' : `Set the price limit to ${money(target)}`} (${count} perfumes between $${i * STEP} and $${(i + 1) * STEP})`}
                 onClick={() => set(target)}
                 onMouseEnter={() => setHover(i)}
                 onFocus={() => setHover(i)}
@@ -191,7 +193,7 @@ export function BudgetSlider({ title, value, onCommit, compact }: Props) {
         {level !== 'strict' && <span className="flex items-center gap-1"><span className="size-2 rounded-[2px] bg-brand/45" />Ranked a little lower</span>}
         <span className="flex items-center gap-1"><span className="size-2 rounded-[2px] bg-[#E4DED6]" />Left out</span>
         {max != null && (
-          <button type="button" className="ml-auto cursor-pointer underline-offset-2 hover:underline" onClick={() => onCommit(null)}>
+          <button type="button" className="ml-auto cursor-pointer underline-offset-2 hover:underline" onClick={() => onCommit({ max: null, level })}>
             Remove the limit
           </button>
         )}

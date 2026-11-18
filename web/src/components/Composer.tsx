@@ -290,7 +290,7 @@ export function Composer(props: Props) {
             <BudgetSlider
               compact
               title="Price rule"
-              value={budgetNow?.max != null ? { max: budgetNow.max, level: budgetNow.level } : null}
+              value={budgetNow ? { max: budgetNow.max, level: budgetNow.level } : null}
               onCommit={props.onBudget}
             />
           )}
