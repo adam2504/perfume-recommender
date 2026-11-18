@@ -294,7 +294,7 @@ export function Composer(props: Props) {
             // Motion (in): fade + slight rise + scale from 97%, 200 ms ease-out.
             // Motion (out): faster fade + scale to 97%, 150 ms, so leaving feels responsive.
             'duration-200 ease-out data-[state=closed]:duration-150 data-[state=open]:slide-in-from-top-1 data-[state=closed]:slide-out-to-top-1 data-[state=open]:zoom-in-[0.97] data-[state=closed]:zoom-out-[0.97]',
-            activeChip?.type === 'budget' || activeChip?.decision ? 'w-80' : activeChip ? 'w-64' : undefined,
+            activeChip?.type === 'budget' ? 'w-80' : 'w-auto max-w-sm rounded-2xl p-3.5',
           )}
           // Using a control inside the card pins it, so dragging the slider out of it keeps it open.
           onPointerDownCapture={() => {
@@ -320,15 +320,7 @@ export function Composer(props: Props) {
             />
           )}
           {activeChip?.decision && activeChip.type !== 'budget' && (
-            <DecisionMenu
-              chip={activeChip}
-              removed={removed.includes(activeChip.id)}
-              onDecide={props.onDecide}
-              onToggleRemoved={(chip) => {
-                props.onToggleRemoved(chip)
-                setActive(null)
-              }}
-            />
+            <DecisionMenu chip={activeChip} onDecide={props.onDecide} />
           )}
           {activeChip && activeChip.type !== 'budget' && !activeChip.decision && (
             <ReadingMenu
@@ -402,6 +394,9 @@ function renderMirror(text: string, chips: Chip[], blanks: Blank[], removed: str
               ? 'text-muted-foreground line-through decoration-muted-foreground/70'
               : r.chip!.type === 'avoid'
                 ? 'text-destructive underline decoration-destructive/50 decoration-dotted'
+                : r.chip!.decision?.state === 'yours'
+                  // Answered: the underline becomes solid.
+                  ? 'underline decoration-foreground/60 decoration-solid'
                 : r.chip!.decision?.state === 'guess'
                   // The engine guessed something here: brand underline, the word invites a look.
                   ? 'underline decoration-brand decoration-dotted'
