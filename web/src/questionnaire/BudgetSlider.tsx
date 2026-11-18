@@ -1,6 +1,6 @@
 // Fuzzy price rule (idea: Peiling Jiang's "fuzzy UI", look: Design screens 6 and 7).
 // Histogram of the dataset's real prices (click a bar = set the limit there), a slider with the
-// ideal handle and a marker for the tolerance limit, a price axis, and a segmented switch:
+// ideal handle, a price axis, and a segmented switch:
 // - Strict: bars after the limit go pale (filtered out).
 // - Around / the loosest level: bars after the limit fade (tolerance +25% / +50%, lib/fuzzy.ts).
 // Used in the hover card on the price words of the sentence (compact) and in Refine.
@@ -82,7 +82,8 @@ export function BudgetSlider({ title, value, onCommit, compact }: Props) {
               type="button"
               aria-label={`Set the price limit to ${money(target)} (${count} perfumes between $${i * STEP} and $${(i + 1) * STEP})`}
               onClick={() => set(target)}
-              className="group flex h-full flex-1 cursor-pointer items-end outline-none"
+              // The whole column lights up on hover, so even a tiny bar shows clearly where the cursor is.
+              className="group flex h-full flex-1 cursor-pointer items-end rounded-[4px] outline-none transition-colors hover:bg-foreground/[0.06] focus-visible:bg-foreground/[0.06]"
             >
               <span
                 className={cn(
@@ -119,10 +120,6 @@ export function BudgetSlider({ title, value, onCommit, compact }: Props) {
             <span aria-hidden className="absolute h-full bg-brand/30" style={{ left: pos(shown), width: `calc(${pos(top)} - ${pos(shown)})` }} />
           )}
         </SliderPrimitive.Track>
-        {/* Second handle (Design): where the tolerance ends. Set by the switch below. */}
-        {max != null && tolerance > 0 && (
-          <span aria-hidden className="pointer-events-none absolute size-3.5 -translate-x-1/2 rounded-full border-2 border-brand/50 bg-background" style={{ left: pos(top) }} />
-        )}
         <SliderPrimitive.Thumb
           aria-valuetext={max == null ? 'No limit' : `Ideal budget ${shown} dollars, ${level}`}
           className="block size-4 cursor-pointer rounded-full border-2 border-brand bg-background shadow-sm transition-shadow outline-none hover:ring-4 hover:ring-brand/15 focus-visible:ring-4 focus-visible:ring-brand/30"
