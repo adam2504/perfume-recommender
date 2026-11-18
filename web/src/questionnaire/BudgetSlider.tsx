@@ -16,14 +16,18 @@ import { cn } from '@/lib/utils'
 
 const STEP = hist.step // $20 per bar
 const SCALE = hist.bins.length * STEP // $0 .. $420, the last bar is "$400 and more"
-const MIN = 10
+// Empty leading bins (no perfume under $20) are not drawn: the chart, slider and axis start at
+// the first price band that has perfumes.
+const FIRST = hist.bins.findIndex((c) => c > 0)
+const START = FIRST * STEP
+const MIN = START
 const DEFAULT = Math.round(hist.median / 10) * 10
 const LEVELS: { value: BudgetLevel; label: string }[] = [
   { value: 'strict', label: 'Strict max' },
   { value: 'around', label: 'Around' },
   { value: 'flexible', label: 'Flexible' },
 ]
-const pos = (v: number) => `${(Math.min(v, SCALE) / SCALE) * 100}%`
+const pos = (v: number) => `${((Math.min(Math.max(v, START), SCALE) - START) / (SCALE - START)) * 100}%`
 const money = (v: number) => (v >= SCALE - STEP ? `$${SCALE - STEP}+` : `$${v}`)
 
 interface Props {
@@ -82,20 +86,20 @@ export function BudgetSlider({ title, value, onCommit, compact }: Props) {
             role="status"
             className={cn(
               'pointer-events-none absolute top-0 z-10 rounded-md bg-foreground px-1.5 py-0.5 text-[11px] whitespace-nowrap text-background tabular-nums',
-              hover < 3 ? '' : hover > hist.bins.length - 4 ? '-translate-x-full' : '-translate-x-1/2',
+              hover - FIRST < 3 ? '' : hover > hist.bins.length - 4 ? '-translate-x-full' : '-translate-x-1/2',
             )}
-            style={{ left: hover < 3 ? pos(hover * STEP) : hover > hist.bins.length - 4 ? pos((hover + 1) * STEP) : pos((hover + 0.5) * STEP) }}
+            style={{ left: hover - FIRST < 3 ? pos(hover * STEP) : hover > hist.bins.length - 4 ? pos((hover + 1) * STEP) : pos((hover + 0.5) * STEP) }}
           >
             Limit {money(Math.min(SCALE, (hover + 1) * STEP))} · {hist.bins.slice(0, hover + 1).reduce((a, b) => a + b, 0)} perfumes
           </span>
         )}
         <div className="flex h-[88px] cursor-pointer items-end border-b border-[#EFEAE3]">
           {hist.bins.map((count, i) => {
+            if (i < FIRST) return null // empty leading bins are not drawn
             const target = Math.min(SCALE, (i + 1) * STEP)
             // Preview: while hovering, show the chart as if the limit were this column.
             const limit = hover != null ? Math.min(SCALE, (hover + 1) * STEP) : max == null ? null : shown
             const mu = limit == null ? 0 : budgetMembership(mid(i), limit, tolerance)
-            const isLast = i === hist.bins.length - 1
             // The $400+ bin sums every expensive perfume: cap it at the tallest regular bin.
             const h = count === 0 ? 1 : Math.max(4, (Math.min(count, peak) / peak) * 80)
             return (
@@ -109,10 +113,6 @@ export function BudgetSlider({ title, value, onCommit, compact }: Props) {
                 onBlur={() => setHover(null)}
                 className="relative flex h-full flex-1 cursor-pointer items-end rounded-md px-[1.5px] outline-none hover:bg-brand/10 focus-visible:bg-brand/10"
               >
-                {isLast && count > 0 && (
-                  // "$400 and more": an open-ended bin, marked with a +
-                  <span aria-hidden className="absolute inset-x-0 text-center text-[10px] leading-none text-muted-foreground" style={{ bottom: h + 2 }}>+</span>
-                )}
                 <span
                   className={cn(
                     'block w-full rounded-t-[3px] transition-[background-color,opacity] duration-150',
@@ -128,7 +128,7 @@ export function BudgetSlider({ title, value, onCommit, compact }: Props) {
 
       {/* Slider: thin track, filled up to the ideal limit, faded up to the tolerance limit. */}
       <SliderPrimitive.Root
-        min={0}
+        min={START}
         max={SCALE}
         step={10}
         value={[shown]}
@@ -154,7 +154,7 @@ export function BudgetSlider({ title, value, onCommit, compact }: Props) {
 
       {/* Price axis. */}
       <div aria-hidden className="relative -mt-1.5 h-4 text-[10px] text-muted-foreground tabular-nums">
-        {[0, 100, 200, 300, SCALE - STEP].map((v, i, a) => (
+        {[START, 100, 200, 300, SCALE - STEP].map((v, i, a) => (
           <span key={v} className={cn('absolute', i === 0 ? '' : i === a.length - 1 ? '-translate-x-full' : '-translate-x-1/2')} style={{ left: pos(v === SCALE - STEP ? SCALE : v) }}>
             {money(v)}
           </span>
