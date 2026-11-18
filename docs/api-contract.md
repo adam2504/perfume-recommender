@@ -1,4 +1,4 @@
-# API contract: UI <-> engine (v4.2)
+# API contract: UI <-> engine (v4.3)
 
 Project language: **English**. All values below are the reference dataset's values
 (`data/perfumes.csv`, see `data/README.md`). The UI options use exactly these.
@@ -181,3 +181,24 @@ Response
 
 Budget readings carry `tolerance` (0 / 0.25 / 0.5). Hovering the price words in the text box opens
 the price rule card (histogram, slider, three strictness buttons), which rewrites those words.
+
+### v4.3: decisions (Feedforward)
+
+A reading can carry `decision`: what the engine is about to decide from that word, always filled
+with its best guess (see `docs/feedforward-study.md`).
+
+```json
+"decision": {
+  "key": "fresh", "ask": "What kind of fresh?", "say": "Fresh means {}.",
+  "options": [ { "label": "Citrus", "value": "citrus", "hint": "lemon, bergamot", "score": 0.82 } ],
+  "value": "citrus", "state": "guess"
+}
+```
+- `options[].score`: how likely each option is. For vague words: cosine similarity between the word
+  and the option. For accords ("woody" -> which notes): share of perfumes with that accord that
+  contain the note, keeping only typical notes (at least 1.5x more frequent than overall).
+- `value`: the top option (guess), the user's choice (yours) or what the text already says (said).
+- The user's choice comes back in `answers.clarifications[key]`. It is dropped when the word leaves the text.
+- Vague words are no longer blanks: they are decisions with a guess, so nothing blocks the search.
+- Current decisions: vague words (fresh, warm, elegant), accords (which notes), "evening" (date,
+  party, dinner, which sets a default strength), strength words (light, moderate, strong).

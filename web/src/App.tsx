@@ -9,6 +9,7 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { recommend, USE_MOCK } from '@/api/client'
 import { Composer, type Active } from '@/components/Composer'
+import { DecisionList } from '@/components/DecisionList'
 import { EngineDetails } from '@/components/EngineDetails'
 import { FeedforwardLine } from '@/components/FeedforwardLine'
 import { Button } from '@/components/ui/button'
@@ -250,6 +251,7 @@ export default function App() {
       onPick={pick}
       onToggleRemoved={toggleRemoved}
       onBudget={(v) => setSynced('budgetMax', v)}
+      onDecide={(key, value) => setAnswers((prev) => ({ ...prev, clarifications: { ...prev.clarifications, [key]: value } }))}
       onSubmit={requestSearch}
       loading={loading}
       refineOpen={refineOpen}
@@ -321,6 +323,10 @@ export default function App() {
               )}
               </AnimatePresence>
               {composer}
+              {/* Feedforward: what the engine is about to decide, one statement per decision. */}
+              {!showResults && (
+                <DecisionList chips={interp.chips} removed={removed} onOpen={(id) => setActive({ id, pinned: true })} />
+              )}
               {!showResults && interp.chips.length + interp.blanks.length > 0 && (
                 <div className="flex flex-wrap items-baseline gap-x-2 px-2 text-xs text-muted-foreground">
                   <span>Underlined words are what the engine understood. Hover one to see how it was read and its similarity score.</span>

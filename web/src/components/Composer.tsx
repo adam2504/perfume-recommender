@@ -17,6 +17,7 @@
 import { ArrowUp, Loader2, Pencil, Plus, Search, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { BlankMenu } from '@/components/BlankMenu'
+import { DecisionMenu } from '@/components/DecisionMenu'
 import { ReadingMenu } from '@/components/ReadingMenu'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -53,6 +54,8 @@ interface Props {
   onToggleRemoved: (chip: Chip) => void
   /** Price rule changed from the hover card on the price words (rewrites the sentence). */
   onBudget: (v: BudgetValue | null) => void
+  /** A decision changed from its card (Feedforward): store the user's choice for this word. */
+  onDecide: (key: string, value: string) => void
   onSubmit: () => void
   loading: boolean
   refineOpen: boolean
@@ -134,7 +137,7 @@ export function Composer(props: Props) {
   function handleMouseMove(e: React.MouseEvent) {
     const id = hitTest(e.clientX, e.clientY)
     // Pointer only on what asks something (amber words, tokens). Understood words keep the text cursor.
-    if (textareaRef.current) textareaRef.current.style.cursor = isAsk(id) ? 'pointer' : ''
+    if (textareaRef.current) textareaRef.current.style.cursor = isAsk(id) || wordChips.some((c) => c.id === id && c.decision) ? 'pointer' : ''
     if (!id) return scheduleClose()
     window.clearTimeout(closeTimer.current)
     if (latest.current?.pinned || latest.current?.id === id) return
@@ -273,7 +276,7 @@ export function Composer(props: Props) {
         <PopoverContent
           align="start"
           sideOffset={8}
-          className={activeChip?.type === 'budget' ? 'w-80' : activeChip ? 'w-64' : undefined}
+          className={activeChip?.type === 'budget' || activeChip?.decision ? 'w-80' : activeChip ? 'w-64' : undefined}
           // Using a control inside the card pins it, so dragging the slider out of it keeps it open.
           onPointerDownCapture={() => active && !active.pinned && setActive({ id: active.id, pinned: true })}
           // Hover must not steal the focus while the user types. Click/keyboard may.
@@ -294,7 +297,18 @@ export function Composer(props: Props) {
               onCommit={props.onBudget}
             />
           )}
-          {activeChip && activeChip.type !== 'budget' && (
+          {activeChip?.decision && activeChip.type !== 'budget' && (
+            <DecisionMenu
+              chip={activeChip}
+              removed={removed.includes(activeChip.id)}
+              onDecide={props.onDecide}
+              onToggleRemoved={(chip) => {
+                props.onToggleRemoved(chip)
+                setActive(null)
+              }}
+            />
+          )}
+          {activeChip && activeChip.type !== 'budget' && !activeChip.decision && (
             <ReadingMenu
               chip={activeChip}
               removed={removed.includes(activeChip.id)}
@@ -366,6 +380,9 @@ function renderMirror(text: string, chips: Chip[], blanks: Blank[], removed: str
               ? 'text-muted-foreground line-through decoration-muted-foreground/70'
               : r.chip!.type === 'avoid'
                 ? 'text-destructive underline decoration-destructive/50 decoration-dotted'
+                : r.chip!.decision?.state === 'guess'
+                  // The engine guessed something here: brand underline, the word invites a look.
+                  ? 'underline decoration-brand decoration-dotted'
                 : 'underline decoration-muted-foreground/60 decoration-dotted',
             activeBg,
           )}

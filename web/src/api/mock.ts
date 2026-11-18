@@ -93,6 +93,42 @@ const VAGUE_WORDS: Record<string, Pick<Blank, 'question' | 'options'>> = {
   },
 }
 
+/** "evening" -> what kind (sets a default strength). */
+const EVENING_KINDS = [
+  { label: 'a date', value: 'a date', hint: 'close, warm, noticeable', score: 0.62, strength: 'moderate' },
+  { label: 'a party or night out', value: 'a party', hint: 'bold, lasts all night', score: 0.24, strength: 'strong' },
+  { label: 'a dinner', value: 'a dinner', hint: 'discreet near food', score: 0.14, strength: 'light' },
+]
+const STRENGTHS = [
+  { label: 'light', value: 'light', hint: 'only people close to you smell it' },
+  { label: 'moderate', value: 'moderate', hint: 'noticeable, not too much' },
+  { label: 'strong', value: 'strong', hint: 'people notice when you walk in' },
+]
+
+/** Typical notes of perfumes whose 3 main accords include `accord`, with their share. */
+const notesCache = new Map<string, { label: string; value: string; hint: string; score: number }[]>()
+function notesOf(cat: Catalogue, accord: string) {
+  if (notesCache.has(accord)) return notesCache.get(accord)!
+  const with_ = cat.perfumes.filter((p) => p.accords.slice(0, 3).includes(accord))
+  const count = new Map<string, number>()
+  for (const p of with_) for (const n of p.notes) count.set(n, (count.get(n) ?? 0) + 1)
+  // Lift = how much more often a note appears with this accord than in all perfumes.
+  // "woody" -> vetiver, cedar, not bergamot (which is everywhere).
+  const overall = new Map<string, number>()
+  for (const p of cat.perfumes) for (const n of p.notes) overall.set(n, (overall.get(n) ?? 0) + 1)
+  const lift = (n: string, c: number) => (c / with_.length) / ((overall.get(n) ?? 1) / cat.perfumes.length)
+  // Keep typical notes (>= 1.5x more frequent here than overall), then sort by share, so the
+  // option with the biggest score is also the guess.
+  const top = [...count.entries()].filter(([n, c]) => c / with_.length >= 0.08 && lift(n, c) >= 1.5)
+    .sort((a, b) => b[1] - a[1]).slice(0, 5).map(([n, c]) => ({
+    label: n, value: n, hint: `in ${Math.round((c / with_.length) * 100)}% of ${accord} perfumes`,
+    score: Math.round((c / with_.length) * 100) / 100,
+  }))
+  const out = with_.length >= 3 ? top : []
+  notesCache.set(accord, out)
+  return out
+}
+
 const SEASON_WORDS: Record<string, string> = { spring: 'spring', summer: 'summer', fall: 'fall', autumn: 'fall', winter: 'winter' }
 const OCCASION_WORDS: Record<string, string> = {
   office: 'office', work: 'office', school: 'office', job: 'office',
@@ -234,25 +270,39 @@ export async function mockInterpret({ text, answers, removed }: InterpretRequest
       source: 'rule', span, word: word(span) })
   }
 
-  // 3. Vague words -> a question, unless already clarified (an accord word right before it, or skipped).
+  // 3. Vague words ("fresh") -> a decision already filled with the engine's guess (top option),
+  //    unless the text already clarifies it ("citrusy fresh"). Feedforward, docs/feedforward-study.md.
   for (const { item, span } of findPhrases(text, Object.keys(VAGUE_WORDS).map((phrase) => ({ phrase })), taken)) {
     const key = item.phrase
     const before = /([\p{L}-]+)[\s,]*$/u.exec(text.slice(0, span[0]))?.[1].toLowerCase()
-    const clarifiedInText = !!before && (before in ALIASES || before in cat.vocab.accords)
-    if (clarifiedInText) continue
-    if (key in answers.clarifications) {
-      const v = answers.clarifications[key]
-      if (v) chips.push({ id: `clarify:${key}`, type: 'accord', label: `${v} (${familyOf(v) ?? 'texture'})`, value: v,
-        score: 0.9, source: 'embedding', span, word: word(span) })
-      continue
-    }
-    blanks.push({ id: `clarify:${key}`, key: 'clarify', label: `Kind of ${key}`, word: key, span, ...VAGUE_WORDS[key] })
+    if (before && (before in ALIASES || before in cat.vocab.accords)) continue
+    const options = VAGUE_WORDS[key].options
+      .map((o) => ({ label: o.label, value: String(o.value), hint: o.hint, score: fakeScore(`${key}:${o.value}`, 0.55, 0.9) }))
+      .sort((a, b) => b.score - a.score)
+    const chosen = answers.clarifications[key]
+    const value = chosen ?? options[0].value
+    chips.push({
+      id: `clarify:${key}`, type: 'accord', label: `${value} (${familyOf(value) ?? 'texture'})`, value,
+      score: options.find((o) => o.value === value)?.score ?? null, source: 'embedding', span, word: word(span),
+      decision: { key, ask: VAGUE_WORDS[key].question, say: `${cap(key)} means {}.`, options, value, state: chosen ? 'yours' : 'guess' },
+    })
   }
 
   // 4. Accords and notes from the dataset -> "embedding" readings (fake similarity).
+  const notesInText = new Set(findPhrases(text, lex.filter((e) => e.kind === 'note'), []).map((f) => f.item.target))
   for (const { item, span } of findPhrases(text, lex, taken)) {
     const fam = item.kind === 'accord' ? familyOf(item.target) : null
+    // Accord -> "which notes?": options = its most common notes in the dataset (share of perfumes).
+    const notes = item.kind === 'accord' ? notesOf(cat, item.target) : []
+    const w = word(span).toLowerCase()
+    const said = notes.find((n) => notesInText.has(n.value))
+    const chosen = answers.clarifications[w]
+    const decision = notes.length ? {
+      key: w, ask: `Which ${item.target} notes?`, say: `${cap(item.target)} like {}.`, options: notes,
+      value: chosen ?? said?.value ?? notes[0].value, state: (chosen ? 'yours' : said ? 'said' : 'guess') as 'yours' | 'said' | 'guess',
+    } : undefined
     chips.push({
+      decision,
       id: `${item.kind}:${item.target}:${span[0]}`,
       type: item.kind,
       label: item.kind === 'accord' ? `${item.target}${fam ? ` (${fam})` : ''}` : item.target,
@@ -269,7 +319,13 @@ export async function mockInterpret({ text, answers, removed }: InterpretRequest
   }
   for (const { item, span } of findPhrases(text, dict(OCCASION_WORDS), taken)) {
     const v = answers.occasion ?? item.value
-    chips.push({ id: `occasion:${span[0]}`, type: 'occasion', label: v, value: v, score: null, source: 'rule', span, word: word(span) })
+    const w = word(span).toLowerCase()
+    const chosen = answers.clarifications[w]
+    const decision = v === 'evening' ? {
+      key: w, ask: 'What kind of evening?', say: 'The evening is {}.', options: EVENING_KINDS,
+      value: chosen ?? EVENING_KINDS[0].value, state: (chosen ? 'yours' : 'guess') as 'yours' | 'guess',
+    } : undefined
+    chips.push({ id: `occasion:${span[0]}`, type: 'occasion', label: v, value: v, score: null, source: 'rule', span, word: word(span), decision })
   }
   for (const { span } of findPhrases(text, [{ phrase: 'gift' }, { phrase: 'present' }], taken)) {
     chips.push({ id: 'gift', type: 'audience', label: 'As a gift', value: 'gift', score: null, source: 'rule', span, word: word(span) })
@@ -279,8 +335,12 @@ export async function mockInterpret({ text, answers, removed }: InterpretRequest
       score: null, source: 'rule', span, word: word(span) })
   }
   for (const { item, span } of findPhrases(text, dict(INTENSITY_WORDS), taken)) {
-    chips.push({ id: `intensity:${span[0]}`, type: 'intensity', label: item.value, value: item.value,
-      score: null, source: 'rule', span, word: word(span) })
+    const w = word(span).toLowerCase()
+    const chosen = answers.clarifications[w]
+    const value = chosen ?? item.value
+    chips.push({ id: `intensity:${span[0]}`, type: 'intensity', label: value, value,
+      score: null, source: 'rule', span, word: word(span),
+      decision: { key: w, ask: 'How strong?', say: 'It should be {}.', options: STRENGTHS, value, state: chosen ? 'yours' : 'said' } })
   }
 
   chips.sort((a, b) => a.span![0] - b.span![0])
@@ -311,18 +371,21 @@ function profile(kept: Chip[], a: Answers) {
   const values = (t: string) => kept.filter((c) => c.type === t).map((c) => String(c.value))
   const audience = values('audience')
   const intensityText = values('intensity')[0]
+  // Decisions: note chosen/guessed for an accord, kind of evening (sets a default strength).
+  const decided = (t: string) => kept.filter((c) => c.type === t && c.decision).map((c) => c.decision!.value)
+  const eveningKind = decided('occasion')[0]
   const budgetReading = kept.find((c) => c.type === 'budget')
   const budgetChip = budgetReading?.value
   return {
-    accords: new Set([...values('accord'), ...Object.values(a.clarifications).filter((v): v is string => !!v)]),
-    notes: new Set([...values('note'), ...a.notesLiked]),
+    accords: new Set(values('accord')),
+    notes: new Set([...values('note'), ...decided('accord').filter((n) => !values('accord').includes(n)), ...a.notesLiked]),
     families: new Set(a.families),
     avoid: new Set([...values('avoid'), ...a.notesAvoided]),
     seasons: a.seasons.length ? a.seasons : [...new Set(values('season'))],
     occasion: a.occasion ?? values('occasion')[0] ?? null,
     gender: a.gender ?? audience.find((v) => v !== 'gift') ?? null,
     gift: audience.includes('gift'),
-    intensity: a.intensity ? likertToIntensity(a.intensity) : intensityText ?? null,
+    intensity: a.intensity ? likertToIntensity(a.intensity) : intensityText ?? EVENING_KINDS.find((k) => k.value === eveningKind)?.strength ?? null,
     budget: a.budgetMax ?? (typeof budgetChip === 'number' ? budgetChip : null),
     budgetTolerance: a.budgetMax != null ? 0 : budgetReading?.tolerance ?? 0,
   }

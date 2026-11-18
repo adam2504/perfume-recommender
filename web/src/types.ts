@@ -81,6 +81,34 @@ export interface Chip {
   soft?: boolean
   /** Budget only: tolerance above the limit (0 strict, 0.25 "around", 0.5 "flexible around"). */
   tolerance?: number
+  /**
+   * Feedforward (Bruce Liu): what the engine is about to decide from this word, already filled
+   * with its best guess. Hovering the word lets the user change it. See docs/feedforward-study.md.
+   */
+  decision?: Decision
+}
+
+export interface DecisionOption {
+  label: string
+  value: string
+  /** Small grey line, e.g. "lemon, bergamot, grapefruit" or "in 42% of woody perfumes". */
+  hint?: string
+  /** How likely this option is (cosine similarity or share). The top one is the guess. */
+  score?: number
+}
+
+export interface Decision {
+  /** Key under which the user's choice is stored (Answers.clarifications[key]). Usually the word. */
+  key: string
+  /** Question shown on hover: "What kind of fresh?" */
+  ask: string
+  /** Sentence with the current value in {}: "Fresh means {citrus}." */
+  say: string
+  options: DecisionOption[]
+  /** Current value (the guess, the user's choice, or what the words already say). */
+  value: string
+  /** said = the text already says it, guess = engine default the user can keep, yours = user's choice. */
+  state: 'said' | 'guess' | 'yours'
 }
 
 export interface BlankOption {

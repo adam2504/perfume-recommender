@@ -183,15 +183,15 @@ export function BudgetSlider({ title, value, onCommit, compact }: Props) {
           ))}
         </ToggleGroupPrimitive.Root>
         <span className="text-xs text-muted-foreground tabular-nums">
-          {max == null ? `${hist.count} priced` : level === 'strict' ? `${fullCount} fit` : `${fullCount} fit · ${softCount} more stay in`}
+          {max == null ? `All ${hist.count} priced perfumes fit` : level === 'strict' ? `${fullCount} fit` : `${fullCount} fit · ${softCount} more stay in`}
         </span>
       </div>
 
       {/* Legend (Design): explains the colours without the word "fuzzy". */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
         <span className="flex items-center gap-1"><span className="size-2 rounded-[2px] bg-brand" />Fits</span>
-        {level !== 'strict' && <span className="flex items-center gap-1"><span className="size-2 rounded-[2px] bg-brand/45" />Ranked a little lower</span>}
-        <span className="flex items-center gap-1"><span className="size-2 rounded-[2px] bg-[#E4DED6]" />Left out</span>
+        {max != null && level !== 'strict' && <span className="flex items-center gap-1"><span className="size-2 rounded-[2px] bg-brand/45" />Ranked a little lower</span>}
+        {max != null && <span className="flex items-center gap-1"><span className="size-2 rounded-[2px] bg-[#E4DED6]" />Left out</span>}
         {max != null && (
           <button type="button" className="ml-auto cursor-pointer underline-offset-2 hover:underline" onClick={() => onCommit({ max: null, level })}>
             Remove the limit
