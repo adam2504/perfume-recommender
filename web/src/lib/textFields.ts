@@ -8,10 +8,11 @@
 // words to write"). They mirror the engine's own "+ field" option texts.
 
 import { findBudgets, LEVEL_PHRASE, type BudgetLevel } from '@/lib/fuzzy'
+import { findIntensity, intensityPhrase, type Range } from '@/lib/levels'
 import type { Chip, ChipType, Span } from '@/types'
 
-export type SyncedKey = 'seasons' | 'occasion' | 'budgetMax'
-export const SYNCED_KEYS: SyncedKey[] = ['seasons', 'occasion', 'budgetMax']
+export type SyncedKey = 'seasons' | 'occasion' | 'budgetMax' | 'intensity'
+export const SYNCED_KEYS: SyncedKey[] = ['seasons', 'occasion', 'budgetMax', 'intensity']
 
 /** Budget as read in / written to the sentence: "under $150" (strict) or "around $150" (soft). */
 export interface BudgetValue {
@@ -24,9 +25,10 @@ export interface SyncedValues {
   seasons: string[]
   occasion: string | null
   budgetMax: BudgetValue | null
+  intensity: Range | null
 }
 
-const TYPE: Record<SyncedKey, ChipType> = { seasons: 'season', occasion: 'occasion', budgetMax: 'budget' }
+const TYPE: Record<SyncedKey, ChipType> = { seasons: 'season', occasion: 'occasion', budgetMax: 'budget', intensity: 'intensity' }
 
 /** Phrase appended when the field is not in the text yet. */
 const OCCASION_PHRASE: Record<string, string> = {
@@ -66,6 +68,7 @@ export function readFields(text: string, chips: Chip[]): SyncedValues {
     seasons: [...new Set(seasons)],
     occasion: occasion != null ? String(occasion) : null,
     budgetMax: budget ? { max: budget.max, level: budget.level } : null,
+    intensity: findIntensity(text)?.range ?? null,
   }
 }
 
@@ -96,6 +99,7 @@ function phraseFor(key: SyncedKey, value: SyncedValues[SyncedKey]): string | nul
     return list.length ? `for ${list.join(' and ')}` : null
   }
   if (key === 'occasion') return value ? OCCASION_PHRASE[value as string] ?? `for ${value}` : null
+  if (key === 'intensity') return value ? intensityPhrase(value as Range) : null
   const b = value as BudgetValue | null
   if (!b) return null
   return b.max == null ? 'no budget limit' : `${LEVEL_PHRASE[b.level]} $${b.max}`
@@ -111,8 +115,8 @@ export function writeField(text: string, chips: Chip[], key: SyncedKey, value: S
 
   // Budget: found in the text with the shared parser, so fast changes (slider, arrow keys)
   // replace the phrase even before the engine has re-read the sentence.
-  if (key === 'budgetMax') {
-    const found = findBudgets(text)
+  if (key === 'budgetMax' || key === 'intensity') {
+    const found = key === 'budgetMax' ? findBudgets(text) : [findIntensity(text)].filter((f) => f != null)
     if (!found.length) {
       if (!phrase) return text
       const base = text.trimEnd().replace(/[.!]+$/, '')

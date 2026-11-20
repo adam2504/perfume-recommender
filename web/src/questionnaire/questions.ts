@@ -9,7 +9,7 @@
 import { DISLIKE_CANDIDATES, FAMILIES, GENDERS, OCCASIONS, POPULAR_NOTES, SEASONS } from '@/lib/vocab'
 import type { Answers } from '../types'
 
-export type QuestionKind = 'text' | 'likert' | 'single' | 'multi' | 'yesno' | 'budget'
+export type QuestionKind = 'text' | 'likert' | 'single' | 'multi' | 'yesno' | 'budget' | 'level'
 
 export interface Question {
   key: keyof Answers
@@ -94,8 +94,9 @@ export const STEPS: Step[] = [
       { key: 'occasion', kind: 'single', title: 'Main occasion', options: OCCASIONS },
       { key: 'seasons', kind: 'multi', title: 'Seasons', options: SEASONS },
       { key: 'gender', kind: 'single', title: 'For whom?', options: GENDERS },
-      { key: 'intensity', kind: 'likert', title: 'Intensity', scale: ['Skin scent', 'Very strong'] },
-      { key: 'longevity', kind: 'likert', title: 'Longevity', scale: ['A few hours', 'All day'] },
+      // Fuzzy ranges of 3 levels (lib/levels.ts). Intensity is linked to the sentence.
+      { key: 'intensity', kind: 'level', title: 'Intensity' },
+      { key: 'longevity', kind: 'level', title: 'Longevity' },
       { key: 'budgetMax', kind: 'budget', title: 'Max budget ($ per 100 ml)' },
     ],
   },

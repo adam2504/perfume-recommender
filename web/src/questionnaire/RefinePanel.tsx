@@ -10,6 +10,9 @@ import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { SYNCED_KEYS, type BudgetValue, type SyncedKey, type SyncedValues } from '@/lib/textFields'
 import { BudgetSlider } from './BudgetSlider'
+import levelCounts from '@/data/levels.json'
+import { INTENSITY, LONGEVITY, type Range } from '@/lib/levels'
+import { LevelRange } from './LevelRange'
 import type { Answers } from '@/types'
 import { STEPS, type Question } from './questions'
 
@@ -100,6 +103,18 @@ function QuestionField({ q, answers, onChange, synced }: { q: Question } & Omit<
           {syncedKey && <SyncNote />}
         </Field>
       )
+
+    case 'level': {
+      const scale = q.key === 'longevity' ? LONGEVITY : INTENSITY
+      return (
+        <Field>
+          <FieldLabel>{q.title}</FieldLabel>
+          <LevelRange scale={scale} counts={levelCounts[scale.key]} value={value as Range | null} onCommit={set}
+            note={scale === LONGEVITY ? 'estimated from concentration and accords' : undefined} />
+          {syncedKey && <SyncNote />}
+        </Field>
+      )
+    }
 
     case 'likert':
       // Likert scale 1 to 5, labelled at both ends.

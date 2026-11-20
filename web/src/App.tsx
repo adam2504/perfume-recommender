@@ -27,7 +27,7 @@ const EASE = [0.22, 1, 0.36, 1] as const
 const MOVE = { duration: 0.45, ease: EASE } // the box gliding between centre and top
 const FADE_OUT = { opacity: 0, y: -8, filter: 'blur(2px)', transition: { duration: 0.2, ease: EASE } }
 
-const STORAGE_KEY = 'perfume.answers.v5' // v5: dataset vocabulary (US$, 9 families), older saves are dropped
+const STORAGE_KEY = 'perfume.answers.v6' // v6: intensity/longevity are level ranges, older saves are dropped
 
 export default function App() {
   // 1. Answers (restored from localStorage so a refresh does not lose them).
@@ -61,7 +61,7 @@ export default function App() {
       const clarifications = { ...prev.clarifications }
       if (key === 'budgetMax') delete clarifications.budgetMax
       // The text now holds the value: clear any stored copy so they cannot disagree.
-      return { ...prev, description, clarifications, seasons: [], occasion: null, budgetMax: null }
+      return { ...prev, description, clarifications, seasons: [], occasion: null, budgetMax: null, intensity: null }
     })
   }
 
@@ -251,20 +251,8 @@ export default function App() {
       onPick={pick}
       onToggleRemoved={toggleRemoved}
       onBudget={(v) => setSynced('budgetMax', v)}
+      onIntensity={(v) => setSynced('intensity', v)}
       onDecide={(key, value) => {
-        // A strength is a plain swap ("light" -> "strong"): rewrite the word, the text stays the truth.
-        // Other decisions add detail to their word ("evening" -> a date): stored per word.
-        const chip = interp.chips.find((c) => c.decision?.key === key)
-        if (chip?.type === 'intensity' && chip.span) {
-          const [s0, e0] = chip.span
-          setAnswers((prev) => {
-            const clarifications = { ...prev.clarifications }
-            delete clarifications[key]
-            return { ...prev, description: prev.description.slice(0, s0) + value + prev.description.slice(e0), clarifications }
-          })
-          setActive(null)
-          return
-        }
         setAnswers((prev) => ({ ...prev, clarifications: { ...prev.clarifications, [key]: value } }))
       }}
       onSubmit={requestSearch}

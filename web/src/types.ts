@@ -23,9 +23,9 @@ export interface Answers {
   /** Multiple choice: seasons of use. */
   seasons: string[]
   /** Likert 1 to 5: how strong the perfume should be (1 = skin scent, 5 = very loud). */
-  intensity: number | null
+  intensity: [number, number] | null
   /** Likert 1 to 5: how long it should last (1 = a few hours, 5 = all day+). */
-  longevity: number | null
+  longevity: [number, number] | null
   /** Max budget in US$ per 100 ml (dataset prices). null = no limit or not answered. */
   budgetMax: number | null
   /** Guided question: does the user already love a perfume? If yes, which one. */

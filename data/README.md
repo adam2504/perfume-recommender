@@ -43,3 +43,11 @@ The web mock engine reads a JSON copy built by `scripts/build_catalogue.py`:
 ```bash
 python3 scripts/build_catalogue.py   # data/perfumes.csv -> web/src/data/catalogue.json
 ```
+
+## Longevity: an ESTIMATE (no column in the dataset)
+
+`scripts/build_catalogue.py` adds `longevity` (short / moderate / long) to the web catalogue only.
+It is estimated, not measured: concentration read in the name (extrait, parfum, intense = longer,
+eau de toilette, cologne = shorter) plus the main accords (woods, ambers, gourmands, leather =
+longer, citrus and aquatic = shorter), then split in thirds. Replace it with real Fragrantica
+longevity votes if the dataset teammate can add them.

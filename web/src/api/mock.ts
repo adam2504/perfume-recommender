@@ -5,7 +5,8 @@
 // same contract (docs/api-contract.md).
 
 import { budgetFactor, budgetMembership, findBudgets, LEVEL_PHRASE, LEVEL_TOLERANCE, TIER_PRICE } from '@/lib/fuzzy'
-import { BUDGET_OPTIONS, FAMILY_INFO, OCCASION_INFO, SEASONS, likertToIntensity } from '@/lib/vocab'
+import { findIntensity, INTENSITY, intensityPhrase, levelFit, LONGEVITY, type Range } from '@/lib/levels'
+import { BUDGET_OPTIONS, FAMILY_INFO, OCCASION_INFO, SEASONS } from '@/lib/vocab'
 import type {
   Answers,
   Blank,
@@ -35,6 +36,7 @@ interface Perfume {
   time: string[]
   occasion: string[]
   intensity: string
+  longevity: string // ESTIMATE (no longevity column in the dataset), see scripts/build_catalogue.py
   price: number | null // US$ / 100 ml
   tier: string
 }
@@ -99,11 +101,6 @@ const EVENING_KINDS = [
   { label: 'a party', value: 'a party', tick: 'Party', icon: 'party', hint: 'bold, lasts all night', score: 0.24, strength: 'strong' },
   { label: 'a dinner', value: 'a dinner', tick: 'Dinner', icon: 'dinner', hint: 'discreet near food', score: 0.14, strength: 'light' },
 ]
-const STRENGTHS = [
-  { label: 'light', value: 'light', tick: 'Skin scent', hint: 'only people close to you smell it' },
-  { label: 'moderate', value: 'moderate', tick: 'Moderate', hint: 'noticeable, not too much' },
-  { label: 'strong', value: 'strong', tick: 'Projecting', hint: 'people notice when you walk in' },
-]
 
 /** Typical notes of perfumes whose 3 main accords include `accord`, with their share. */
 const notesCache = new Map<string, { label: string; value: string; hint: string; score: number }[]>()
@@ -148,11 +145,6 @@ const GENDER_WORDS: Record<string, string> = {
   unisex: 'unisex', anyone: 'unisex', everyone: 'unisex',
 }
 const GENDER_LABEL: Record<string, string> = { 'for women': 'For her', 'for men': 'For him', unisex: 'Unisex' }
-const INTENSITY_WORDS: Record<string, string> = {
-  light: 'light', subtle: 'light', soft: 'light', discreet: 'light', delicate: 'light', 'skin scent': 'light',
-  moderate: 'moderate', medium: 'moderate',
-  strong: 'strong', intense: 'strong', powerful: 'strong', bold: 'strong', loud: 'strong', heavy: 'strong',
-}
 /** Feelings of the questionnaire -> accords that usually carry them (for the "emotion" score). */
 const EMOTION_ACCORDS: Record<string, string[]> = {
   confident: ['woody', 'leather', 'amber', 'aromatic'],
@@ -335,13 +327,14 @@ export async function mockInterpret({ text, answers, removed }: InterpretRequest
     chips.push({ id: `gender:${span[0]}`, type: 'audience', label: GENDER_LABEL[item.value], value: item.value,
       score: null, source: 'rule', span, word: word(span) })
   }
-  for (const { item, span } of findPhrases(text, dict(INTENSITY_WORDS), taken)) {
-    const w = word(span).toLowerCase()
-    const chosen = answers.clarifications[w]
-    const value = chosen ?? item.value
-    chips.push({ id: `intensity:${span[0]}`, type: 'intensity', label: value, value,
-      score: null, source: 'rule', span, word: word(span),
-      decision: { key: w, ask: 'How strong?', say: 'It should be {}.', options: STRENGTHS, value, state: chosen ? 'yours' : 'said', ui: 'range' } })
+  // Strength phrase ("light", "light to moderate", "any strength"): a fuzzy range of levels.
+  const strength = findIntensity(text)
+  if (strength && !taken.some((t) => strength.span[0] < t[1] && t[0] < strength.span[1])) {
+    taken.push(strength.span)
+    const phrase = intensityPhrase(strength.range)
+    chips.push({ id: 'intensity', type: 'intensity', label: phrase, value: strength.range.join('-'),
+      score: null, source: 'rule', span: strength.span, word: word(strength.span),
+      decision: { key: 'intensity', ask: INTENSITY.question, say: 'It should be {}.', options: [], value: phrase, state: 'said', ui: 'range' } })
   }
 
   chips.sort((a, b) => a.span![0] - b.span![0])
@@ -371,7 +364,7 @@ export async function mockInterpret({ text, answers, removed }: InterpretRequest
 function profile(kept: Chip[], a: Answers) {
   const values = (t: string) => kept.filter((c) => c.type === t).map((c) => String(c.value))
   const audience = values('audience')
-  const intensityText = values('intensity')[0]
+  const intensityText = values('intensity')[0] // "lo-hi" level indices
   // Decisions: note chosen/guessed for an accord, kind of evening (sets a default strength).
   const decided = (t: string) => kept.filter((c) => c.type === t && c.decision).map((c) => c.decision!.value)
   const eveningKind = decided('occasion')[0]
@@ -386,7 +379,10 @@ function profile(kept: Chip[], a: Answers) {
     occasion: a.occasion ?? values('occasion')[0] ?? null,
     gender: a.gender ?? audience.find((v) => v !== 'gift') ?? null,
     gift: audience.includes('gift'),
-    intensity: a.intensity ? likertToIntensity(a.intensity) : intensityText ?? EVENING_KINDS.find((k) => k.value === eveningKind)?.strength ?? null,
+    // Strength range: from the sentence, else from the kind of evening (date = moderate...).
+    intensity: (intensityText ? intensityText.split('-').map(Number)
+      : (() => { const s = EVENING_KINDS.find((k) => k.value === eveningKind)?.strength; const i = s ? INTENSITY.levels.indexOf(s) : -1; return i >= 0 ? [i, i] : null })()) as Range | null,
+    longevity: a.longevity,
     budget: a.budgetMax ?? (typeof budgetChip === 'number' ? budgetChip : null),
     budgetTolerance: a.budgetMax != null ? 0 : budgetReading?.tolerance ?? 0,
   }
@@ -399,7 +395,7 @@ function profile(kept: Chip[], a: Answers) {
  */
 function buildReading(kept: Chip[], a: Answers, openVague: string[] = []): string {
   const p = profile(kept, a)
-  const adjectives = [p.intensity, ...openVague, ...p.accords, ...[...p.families].map((f) => f.toLowerCase())]
+  const adjectives = [p.intensity ? intensityPhrase(p.intensity) : null, ...openVague, ...p.accords, ...[...p.families].map((f) => f.toLowerCase())]
     .filter(Boolean)
   const adj = [...new Set(adjectives)].slice(0, 4).join(', ')
   const who = p.gender === 'for women' ? 'for her' : p.gender === 'for men' ? 'for him' : p.gender === 'unisex' ? 'unisex' : null
@@ -419,7 +415,6 @@ function buildReading(kept: Chip[], a: Answers, openVague: string[] = []): strin
 const STOP = new Set(['something', 'perfume', 'scent', 'fragrance', 'with', 'that', 'this', 'for', 'and', 'the',
   'very', 'little', 'bit', 'like', 'want', 'would', 'looking', 'smell', 'smells', 'really', 'quite', 'touch'])
 const tokens = (s: string) => (s.toLowerCase().match(/[\p{L}-]{4,}/gu) ?? []).filter((t) => !STOP.has(t))
-const LEVEL: Record<string, number> = { light: 0, moderate: 1, strong: 2 }
 
 export async function mockRecommend(req: RecommendRequest): Promise<RecommendResponse> {
   const [cat] = await Promise.all([load(), sleep(450)])
@@ -470,7 +465,15 @@ export async function mockRecommend(req: RecommendRequest): Promise<RecommendRes
         : a.emotions.filter((e) => (EMOTION_ACCORDS[e] ?? []).some((acc) => x.accords.includes(acc))).length / a.emotions.length,
       occasion: !p.occasion ? 0.5 : x.occasion.includes(p.occasion) ? 1 : 0,
       season: !p.seasons.length ? 0.5 : p.seasons.filter((s) => x.seasons.includes(s)).length / p.seasons.length,
-      intensity: !p.intensity ? 0.5 : 1 - Math.abs(LEVEL[p.intensity] - (LEVEL[x.intensity] ?? 1)) / 2,
+      // "Strength & wear": fuzzy level fit (1 inside the range, 0.5 next to it), intensity and the
+      // longevity ESTIMATE averaged when both are asked.
+      intensity: (() => {
+        const fits = [
+          p.intensity ? levelFit(INTENSITY.levels.indexOf(x.intensity), p.intensity) : null,
+          p.longevity ? levelFit(LONGEVITY.levels.indexOf(x.longevity), p.longevity) : null,
+        ].filter((f): f is number => f != null)
+        return fits.length ? fits.reduce((a, b) => a + b, 0) / fits.length : 0.5
+      })(),
     }
     // Weighted sum. The real weights must be justified in the report.
     let score = 0.4 * breakdown.description + 0.15 * breakdown.family + 0.15 * breakdown.emotion +

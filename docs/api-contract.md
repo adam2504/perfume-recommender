@@ -202,3 +202,12 @@ with its best guess (see `docs/feedforward-study.md`).
 - Vague words are no longer blanks: they are decisions with a guess, so nothing blocks the search.
 - Current decisions: vague words (fresh, warm, elegant), accords (which notes), "evening" (date,
   party, dinner, which sets a default strength), strength words (light, moderate, strong).
+
+### v4.4: fuzzy strength and longevity ranges
+
+- `answers.intensity` and `answers.longevity` are ranges of level indices `[lo, hi]`
+  (intensity: light, moderate, strong. longevity: short, moderate, long), or null.
+- Intensity lives in the sentence: "light", "light to moderate", "any strength" (`web/src/lib/levels.ts`).
+- Fit per level: 1 inside the range, 0.5 next to it, 0 further. The "intensity" category score
+  ("Strength & wear") is the mean of the intensity fit and the longevity fit when both are asked.
+- Longevity is an estimate (see `data/README.md`).

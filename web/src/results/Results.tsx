@@ -22,7 +22,7 @@ const LABELS: Record<keyof ScoreBreakdown, string> = {
   emotion: 'Emotion',
   occasion: 'Occasion',
   season: 'Season',
-  intensity: 'Intensity',
+  intensity: 'Strength & wear',
 }
 const KEYS = Object.keys(LABELS) as (keyof ScoreBreakdown)[]
 const pct = (x: number) => Math.round(x * 100)

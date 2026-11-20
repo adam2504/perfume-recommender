@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "data" / "perfumes.csv"
 OUT = ROOT / "web" / "src" / "data" / "catalogue.json"
 HIST = ROOT / "web" / "src" / "data" / "price_histogram.json"
+LEVELS = ROOT / "web" / "src" / "data" / "levels.json"
 LIST_SEP = chr(59)  # list cells in perfumes.csv are separated by a semicolon
 
 # Accord -> family grouping: same choice as Valentine's notebook 01 (cell 6), so the mock reads
@@ -43,6 +44,27 @@ ACCORD_FAMILY = {a: f for f, accords in FAMILIES.items() for a in accords}
 def split(value: str) -> list[str]:
     """Split a list cell into lower-case items, without empty items."""
     return [x.strip().lower() for x in (value or "").split(LIST_SEP) if x.strip()]
+
+
+HEAVY = {"Gourmand", "Amber & Spicy", "Woody", "Leather & Smoky"}
+LIGHT = {"Citrus & Fresh", "Aquatic"}
+
+
+def longevity_estimate(name: str, accords: list[str]) -> float:
+    """ESTIMATE of how long a perfume lasts (the dataset has no longevity column).
+    Concentration read in the name (extrait / parfum last longer than eau de toilette / cologne),
+    plus the weight of its main accords (woods, ambers, gourmands last, citrus and aquatics fade).
+    Higher = longer. Turned into short / moderate / long by terciles below."""
+    n = name.lower()
+    score = 0.0
+    if re.search(r"\b(extrait|elixir|intense|absolu)\b", n) or re.search(r"(?<!eau de )\bparfum\b", n):
+        score += 1
+    if re.search(r"eau de toilette|cologne|eau fraiche|\bmist\b|splash", n):
+        score -= 1
+    for a in accords[:5]:
+        fam = ACCORD_FAMILY.get(a)
+        score += 0.4 if fam in HEAVY else -0.4 if fam in LIGHT else 0
+    return score
 
 
 def short_description(text: str, limit: int = 280) -> str:
@@ -81,6 +103,7 @@ def main() -> None:
             "time": split(r["time_of_day"]),
             "occasion": split(r["occasion"]),
             "intensity": r["intensity"],
+            "longevityScore": longevity_estimate(r["name"], accords),
             "price": round(float(price), 2) if price else None,  # US$ for 100 ml, None = unknown
             "tier": r["price_tier"],
         })
@@ -92,6 +115,18 @@ def main() -> None:
         # notes, most frequent first (used to recognise words in the sentence)
         "notes": [n for n, _ in note_count.most_common()],
     }
+
+    # Longevity ESTIMATE -> 3 levels by terciles (about a third of the perfumes in each).
+    ranked = sorted(perfumes, key=lambda x: x["longevityScore"])
+    for k, x in enumerate(ranked):
+        x["longevity"] = ["short", "moderate", "long"][min(2, k * 3 // len(ranked))]
+    for x in perfumes:
+        del x["longevityScore"]
+    count = lambda field, levels: [sum(1 for x in perfumes if x[field] == lv) for lv in levels]
+    LEVELS.write_text(json.dumps({
+        "intensity": count("intensity", ["light", "moderate", "strong"]),
+        "longevity": count("longevity", ["short", "moderate", "long"]),
+    }), encoding="utf-8")
 
     # Price histogram for the Refine budget slider: $20 bins from $0 to $400, last bin = $400+.
     # Small file, imported directly (the full catalogue is loaded only when the engine runs).
