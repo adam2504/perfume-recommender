@@ -15,7 +15,7 @@ import { FeedforwardLine } from '@/components/FeedforwardLine'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { useInterpret } from '@/hooks/useInterpret'
-import { MUST_BEFORE } from '@/lib/importance'
+import { NICE_BEFORE } from '@/lib/importance'
 import { INTENSITY } from '@/lib/levels'
 import { readFields, writeField, type SyncedKey, type SyncedValues } from '@/lib/textFields'
 import { cn } from '@/lib/utils'
@@ -263,15 +263,17 @@ export default function App() {
         setAnswers((prev) => ({ ...prev, clarifications: { ...prev.clarifications, [key]: value } }))
       }}
       onImportance={(chip, v) => {
-        // 3-position toggle on an accord/note, written into the sentence:
-        // must = "definitely <word>", nice = plain "<word>", not needed = removed from the search.
+        // Fuzzy toggle on an accord/note, written into the sentence:
+        // must = plain "<word>", nice = "ideally <word>", not needed = removed from the search.
         setRemoved((r) => (v === 'off' ? (r.includes(chip.id) ? r : [...r, chip.id]) : r.filter((id) => id !== chip.id)))
         if (v === 'off' || !chip.span) return
-        const [s0] = chip.span
         setAnswers((prev) => {
+          // The span may be stale for a moment after a rewrite: find the word near it.
+          const s0 = chip.word ? prev.description.indexOf(chip.word, Math.max(0, chip.span![0] - 20)) : chip.span![0]
+          if (s0 < 0) return prev
           const before = prev.description.slice(0, s0)
-          const m = MUST_BEFORE.exec(before)
-          const head = v === 'must' ? (m ? before : `${before}definitely `) : m ? before.slice(0, m.index) : before
+          const m = NICE_BEFORE.exec(before)
+          const head = v === 'nice' ? (m ? before : `${before}ideally `) : m ? before.slice(0, m.index) : before
           return { ...prev, description: head + prev.description.slice(s0) }
         })
       }}

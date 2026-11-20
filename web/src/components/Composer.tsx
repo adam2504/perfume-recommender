@@ -172,19 +172,36 @@ export function Composer(props: Props) {
   // The card keeps showing the last word while it animates out (closing must not empty it).
   const [shownId, setShownId] = useState<string | null>(null)
   if (active && active.id !== shownId) setShownId(active.id)
-  const activeChip = wordChips.find((c) => c.id === shownId)
+  // Right after a card rewrites the sentence (e.g. "ideally " before the word), the chips are
+  // stale until the engine re-reads the text, so the word is briefly missing from wordChips.
+  // Keep showing the last known chip meanwhile, otherwise the card empties and closes.
+  const [lastChip, setLastChip] = useState<Chip | null>(null)
+  const foundChip = wordChips.find((c) => c.id === shownId)
+  if (foundChip && foundChip !== lastChip) setLastChip(foundChip)
+  const activeChip = foundChip ?? (lastChip?.id === shownId ? lastChip : undefined)
   const activeBlank = blanks.find((b) => b.id === shownId)
-  const open = !!active && !!(wordChips.some((c) => c.id === active.id) || blanks.some((b) => b.id === active.id))
+  const open = !!active && (activeChip?.id === active.id || blanks.some((b) => b.id === active.id))
   // Virtual anchor: the popover positions itself under the active word in the mirror.
   // It keeps the last word while closing, so the card fades out in place instead of jumping.
+  // The anchor is frozen where the word was when the card opened (relative to the box), so a
+  // rewrite of the sentence (e.g. "ideally " inserted before the word) does not slide the card
+  // out from under the pointer, which would close it.
   const activeIdRef = useRef<string | null>(null)
+  const anchorOffset = useRef<DOMRect | null>(null)
+  const activeId = active?.id ?? null
   useLayoutEffect(() => {
-    if (active) activeIdRef.current = active.id
-  }, [active])
+    if (!activeId) return
+    activeIdRef.current = activeId
+    const el = mirrorRef.current?.querySelector(`[data-id="${CSS.escape(activeId)}"]`)
+    const r = el?.getClientRects()[0]
+    const m = mirrorRef.current?.getBoundingClientRect()
+    anchorOffset.current = r && m ? new DOMRect(r.left - m.left, r.top - m.top, r.width, r.height) : null
+  }, [activeId])
   const anchorRef = useRef({
     getBoundingClientRect: () => {
-      const el = mirrorRef.current?.querySelector(`[data-id="${CSS.escape(activeIdRef.current ?? '')}"]`)
-      return el?.getClientRects()[0] ?? new DOMRect()
+      const m = mirrorRef.current?.getBoundingClientRect()
+      const o = anchorOffset.current
+      return m && o ? new DOMRect(m.left + o.x, m.top + o.y, o.width, o.height) : new DOMRect()
     },
   })
 

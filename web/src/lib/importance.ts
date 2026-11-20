@@ -2,5 +2,5 @@
 export type Importance = 'off' | 'nice' | 'must'
 export const IMPORTANCE_LABEL: Record<Importance, string> = { off: 'Not needed', nice: 'Nice to have', must: 'Must have' }
 
-/** Words right before an accord/note that make it a must. The toggle writes "definitely". */
-export const MUST_BEFORE = /\b(?:definitely|absolutely|really|must[- ]have|must be|must)\s+$/i
+/** Hedge words right before an accord/note that make it "nice to have". The toggle writes "ideally". */
+export const NICE_BEFORE = /\b(?:ideally|maybe|perhaps|possibly|a (?:bit|touch|hint) (?:of )?|slightly|a little|if possible)\s*$/i

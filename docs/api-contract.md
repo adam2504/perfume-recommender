@@ -223,3 +223,13 @@ with its best guess (see `docs/feedforward-study.md`).
   "definitely / absolutely / really / must (be|have)", else `nice`. The UI writes "definitely".
 - Scoring: each must-have (accord in the top 5, note, or family) that a perfume lacks multiplies
   its score by 0.6. Nice-to-have keeps the normal weight. Not needed = removed from the search.
+
+### v4.6: the toggle follows the demo at 18 s. Supersedes the v4.5 importance rules.
+
+- A plain word is a must-have (the switch is on). The middle stop means nice-to-have, written as
+  "ideally <word>" (also read: maybe, perhaps, a bit of, a touch of, slightly, if possible).
+  Off = not needed = removed from the search.
+- Scoring: a nice-to-have accord or note counts half (weight 0.5 in the accord and note means),
+  a nice-to-have family scales the family score by 0.75. The 0.6 must-have penalty is gone.
+- Chip ids are stable: `<kind>:<value>` (plus `:2`, `:3` for repeats), not the text position, so
+  a rewrite of the sentence around a word keeps its card open.

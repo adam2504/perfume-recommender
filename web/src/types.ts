@@ -79,7 +79,7 @@ export interface Chip {
    * false/absent = strict ("under $150"). See lib/fuzzy.ts.
    */
   soft?: boolean
-  /** Accords and notes: "definitely woody" = must, plain "woody" = nice (3-position toggle). */
+  /** Accords and notes: plain "woody" = must, "ideally woody" / "a bit woody" = nice (fuzzy toggle). */
   importance?: 'must' | 'nice'
   /** Budget only: tolerance above the limit (0 strict, 0.25 "around", 0.5 "flexible around"). */
   tolerance?: number

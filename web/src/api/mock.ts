@@ -5,7 +5,7 @@
 // same contract (docs/api-contract.md).
 
 import { budgetFactor, budgetMembership, findBudgets, LEVEL_PHRASE, LEVEL_TOLERANCE, TIER_PRICE } from '@/lib/fuzzy'
-import { MUST_BEFORE } from '@/lib/importance'
+import { NICE_BEFORE } from '@/lib/importance'
 import { findIntensity, INTENSITY, intensityPhrase, levelFit, likertToLevel, LONGEVITY, type Range } from '@/lib/levels'
 import { BUDGET_OPTIONS, FAMILY_INFO, OCCASION_INFO, SEASONS } from '@/lib/vocab'
 import type {
@@ -282,6 +282,7 @@ export async function mockInterpret({ text, answers, removed }: InterpretRequest
   }
 
   // 4. Accords and notes from the dataset -> "embedding" readings (fake similarity).
+  const seenIds: Record<string, number> = {}
   const notesInText = new Set(findPhrases(text, lex.filter((e) => e.kind === 'note'), []).map((f) => f.item.target))
   for (const { item, span } of findPhrases(text, lex, taken)) {
     const fam = item.kind === 'accord' ? familyOf(item.target) : null
@@ -294,12 +295,13 @@ export async function mockInterpret({ text, answers, removed }: InterpretRequest
       key: w, ask: `Which ${item.target} notes?`, say: `${cap(item.target)} like {}.`, options: notes,
       value: chosen ?? said?.value ?? notes[0].value, state: (chosen ? 'yours' : said ? 'said' : 'guess') as 'yours' | 'said' | 'guess',
     } : undefined
-    // "definitely woody", "must have vanilla" -> must. Plain word -> nice (the 3-position toggle).
-    const importance = MUST_BEFORE.test(text.slice(0, span[0])) ? 'must' as const : 'nice' as const
+    // Plain word -> must have. "ideally woody", "a bit woody" -> nice to have (the fuzzy toggle).
+    const importance = NICE_BEFORE.test(text.slice(0, span[0])) ? 'nice' as const : 'must' as const
     chips.push({
       importance,
       decision,
-      id: `${item.kind}:${item.target}:${span[0]}`,
+      // Stable id (not the position): rewriting the sentence around the word must not change it.
+      id: `${item.kind}:${item.target}${(seenIds[item.target] = (seenIds[item.target] ?? 0) + 1) > 1 ? `:${seenIds[item.target]}` : ''}`,
       type: item.kind,
       label: item.kind === 'accord' ? `${item.target}${fam ? ` (${fam})` : ''}` : item.target,
       value: item.target,
@@ -379,9 +381,9 @@ function profile(kept: Chip[], a: Answers) {
     accords: new Set(values('accord')),
     notes: new Set([...values('note'), ...decided('accord').filter((n) => !values('accord').includes(n)), ...a.notesLiked]),
     families: new Set(Object.keys(a.familyPrefs)),
-    mustFamilies: new Set(Object.keys(a.familyPrefs).filter((f) => a.familyPrefs[f] === 'must')),
-    mustAccords: new Set(kept.filter((c) => c.type === 'accord' && c.importance === 'must').map((c) => String(c.value))),
-    mustNotes: new Set(kept.filter((c) => c.type === 'note' && c.importance === 'must').map((c) => String(c.value))),
+    // "Nice to have" (fuzzy toggle middle): counts half.
+    niceFamilies: new Set(Object.keys(a.familyPrefs).filter((f) => a.familyPrefs[f] === 'nice')),
+    nice: new Set(kept.filter((c) => (c.type === 'accord' || c.type === 'note') && c.importance === 'nice').map((c) => String(c.value))),
     avoid: new Set([...values('avoid'), ...a.notesAvoided]),
     seasons: a.seasons.length ? a.seasons : [...new Set(values('season'))],
     occasion: a.occasion ?? values('occasion')[0] ?? null,
@@ -452,14 +454,17 @@ export async function mockRecommend(req: RecommendRequest): Promise<RecommendRes
   const scored = pool.map((x) => {
     // "Semantic" part (stand-in for SBERT cosine): wanted accords (stronger when listed first),
     // wanted notes, and words shared between the description and the perfume's text.
+    // Weighted means: a "nice to have" accord or note weighs half of a "must have" one.
+    const w = (v: string) => (p.nice.has(v) ? 0.5 : 1)
+    const wsum = (set: Set<string>) => [...set].reduce((s, v) => s + w(v), 0)
     const accordScore = p.accords.size
       ? [...p.accords].reduce((s, acc) => {
           const i = x.accords.indexOf(acc)
           const fam = familyOf(acc)
-          return s + (i >= 0 ? 1 - i * 0.07 : fam && (fam === x.family || fam === x.family2) ? 0.4 : 0)
-        }, 0) / p.accords.size
+          return s + w(acc) * (i >= 0 ? 1 - i * 0.07 : fam && (fam === x.family || fam === x.family2) ? 0.4 : 0)
+        }, 0) / wsum(p.accords)
       : 0
-    const noteScore = p.notes.size ? [...p.notes].filter((n) => x.notes.includes(n)).length / p.notes.size : 0
+    const noteScore = p.notes.size ? [...p.notes].reduce((s, n) => s + (x.notes.includes(n) ? w(n) : 0), 0) / wsum(p.notes) : 0
     const own = new Set(tokens(`${x.description} ${x.accords.join(' ')} ${x.notes.join(' ')}`))
     const shared = [...textTokens].filter((t) => own.has(t)).length
     const wordScore = Math.min(1, shared / Math.max(3, textTokens.size * 0.5))
@@ -469,7 +474,9 @@ export async function mockRecommend(req: RecommendRequest): Promise<RecommendRes
 
     const breakdown = {
       description: Math.round(description * 100) / 100,
-      family: !wantedFamilies.size ? 0.5 : wantedFamilies.has(x.family) ? 1 : x.family2 && wantedFamilies.has(x.family2) ? 0.6 : 0,
+      // A "nice to have" family (Refine toggle middle) gives at most 0.75 instead of 1.
+      family: !wantedFamilies.size ? 0.5 : (wantedFamilies.has(x.family) ? 1 : x.family2 && wantedFamilies.has(x.family2) ? 0.6 : 0)
+        * (p.niceFamilies.has(x.family) ? 0.75 : 1),
       emotion: !a.emotions.length ? 0.5
         : a.emotions.filter((e) => (EMOTION_ACCORDS[e] ?? []).some((acc) => x.accords.includes(acc))).length / a.emotions.length,
       occasion: !p.occasion ? 0.5 : x.occasion.includes(p.occasion) ? 1 : 0,
@@ -488,11 +495,6 @@ export async function mockRecommend(req: RecommendRequest): Promise<RecommendRes
     let score = 0.4 * breakdown.description + 0.15 * breakdown.family + 0.15 * breakdown.emotion +
       0.1 * breakdown.occasion + 0.1 * breakdown.season + 0.1 * breakdown.intensity
     if (p.gender && p.gender !== 'unisex' && x.gender !== 'unisex' && x.gender !== p.gender) score *= 0.7
-    // "Must have" (3-position toggle): a perfume missing one is ranked much lower, not removed.
-    const missing = [...p.mustAccords].filter((acc) => !x.accords.slice(0, 5).includes(acc)).length
-      + [...p.mustNotes].filter((n) => !x.notes.includes(n)).length
-      + [...p.mustFamilies].filter((f) => f !== x.family && f !== x.family2).length
-    score *= 0.6 ** missing
     if (softAvoid && rejected(x)) score *= 0.5
     const mu = fit(x)
     score *= budgetFactor(mu) // a bit over a soft budget: kept, but penalised
