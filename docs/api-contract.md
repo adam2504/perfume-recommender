@@ -211,3 +211,15 @@ with its best guess (see `docs/feedforward-study.md`).
 - Fit per level: 1 inside the range, 0.5 next to it, 0 further. The "intensity" category score
   ("Strength & wear") is the mean of the intensity fit and the longevity fit when both are asked.
 - Longevity is an estimate (see `data/README.md`).
+
+### v4.5: must / nice / not needed (fuzzy UI 3-position toggle). Supersedes v4.4 ranges.
+
+- `answers.intensity` and `answers.longevity` are back to Likert 1-5 (or null), mapped to the 3
+  levels (1-2 low, 3 middle, 4-5 high). Scoring stays graded: 1 same level, 0.5 next level.
+  Longevity is still an estimate (see `data/README.md`).
+- `answers.families` is replaced by `answers.familyPrefs`: `{ "Woody": "must", "Floral": "nice" }`.
+  Absent family = not needed.
+- Accord and note readings carry `importance`: `must` when the word is preceded by
+  "definitely / absolutely / really / must (be|have)", else `nice`. The UI writes "definitely".
+- Scoring: each must-have (accord in the top 5, note, or family) that a perfume lacks multiplies
+  its score by 0.6. Nice-to-have keeps the normal weight. Not needed = removed from the search.

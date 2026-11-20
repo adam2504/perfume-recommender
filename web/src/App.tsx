@@ -15,6 +15,8 @@ import { FeedforwardLine } from '@/components/FeedforwardLine'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { useInterpret } from '@/hooks/useInterpret'
+import { MUST_BEFORE } from '@/lib/importance'
+import { INTENSITY } from '@/lib/levels'
 import { readFields, writeField, type SyncedKey, type SyncedValues } from '@/lib/textFields'
 import { cn } from '@/lib/utils'
 import { EMPTY_ANSWERS } from '@/questionnaire/questions'
@@ -27,7 +29,7 @@ const EASE = [0.22, 1, 0.36, 1] as const
 const MOVE = { duration: 0.45, ease: EASE } // the box gliding between centre and top
 const FADE_OUT = { opacity: 0, y: -8, filter: 'blur(2px)', transition: { duration: 0.2, ease: EASE } }
 
-const STORAGE_KEY = 'perfume.answers.v6' // v6: intensity/longevity are level ranges, older saves are dropped
+const STORAGE_KEY = 'perfume.answers.v7' // v7: familyPrefs, Likert intensity/longevity again
 
 export default function App() {
   // 1. Answers (restored from localStorage so a refresh does not lose them).
@@ -251,9 +253,27 @@ export default function App() {
       onPick={pick}
       onToggleRemoved={toggleRemoved}
       onBudget={(v) => setSynced('budgetMax', v)}
-      onIntensity={(v) => setSynced('intensity', v)}
       onDecide={(key, value) => {
+        // Strength pills rewrite the strength words ("light" -> "moderate"). Others add detail.
+        if (key === 'intensity') {
+          const i = INTENSITY.levels.indexOf(value)
+          if (i >= 0) setSynced('intensity', [i, i])
+          return
+        }
         setAnswers((prev) => ({ ...prev, clarifications: { ...prev.clarifications, [key]: value } }))
+      }}
+      onImportance={(chip, v) => {
+        // 3-position toggle on an accord/note, written into the sentence:
+        // must = "definitely <word>", nice = plain "<word>", not needed = removed from the search.
+        setRemoved((r) => (v === 'off' ? (r.includes(chip.id) ? r : [...r, chip.id]) : r.filter((id) => id !== chip.id)))
+        if (v === 'off' || !chip.span) return
+        const [s0] = chip.span
+        setAnswers((prev) => {
+          const before = prev.description.slice(0, s0)
+          const m = MUST_BEFORE.exec(before)
+          const head = v === 'must' ? (m ? before : `${before}definitely `) : m ? before.slice(0, m.index) : before
+          return { ...prev, description: head + prev.description.slice(s0) }
+        })
       }}
       onSubmit={requestSearch}
       loading={loading}

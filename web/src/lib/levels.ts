@@ -56,3 +56,6 @@ export function intensityPhrase([lo, hi]: Range): string {
 /** Readable range for a scale: "Skin scent to Moderate". */
 export const rangeLabel = (s: Scale, [lo, hi]: Range) =>
   lo === hi ? s.ticks[lo] : `${s.ticks[lo]} to ${s.ticks[hi]}`
+
+/** Likert 1..5 of the questionnaire -> level index (1-2 low, 3 middle, 4-5 high). */
+export const likertToLevel = (n: number) => (n <= 2 ? 0 : n === 3 ? 1 : 2)

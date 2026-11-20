@@ -7,8 +7,8 @@
 export interface Answers {
   /** Open question: free-text description of the wanted perfume. The core NLP input. */
   description: string
-  /** Multiple choice: preferred olfactory families, dataset values (e.g. "Woody", "Citrus & Fresh"). */
-  families: string[]
+  /** Scent families with a 3-position toggle (fuzzy UI): must have / nice to have. Absent = not needed. */
+  familyPrefs: Record<string, 'must' | 'nice'>
   /** Checkboxes: notes the user loves / wants to avoid (dataset note names, e.g. "bergamot"). */
   notesLiked: string[]
   notesAvoided: string[]
@@ -23,9 +23,9 @@ export interface Answers {
   /** Multiple choice: seasons of use. */
   seasons: string[]
   /** Likert 1 to 5: how strong the perfume should be (1 = skin scent, 5 = very loud). */
-  intensity: [number, number] | null
+  intensity: number | null
   /** Likert 1 to 5: how long it should last (1 = a few hours, 5 = all day+). */
-  longevity: [number, number] | null
+  longevity: number | null
   /** Max budget in US$ per 100 ml (dataset prices). null = no limit or not answered. */
   budgetMax: number | null
   /** Guided question: does the user already love a perfume? If yes, which one. */
@@ -79,6 +79,8 @@ export interface Chip {
    * false/absent = strict ("under $150"). See lib/fuzzy.ts.
    */
   soft?: boolean
+  /** Accords and notes: "definitely woody" = must, plain "woody" = nice (3-position toggle). */
+  importance?: 'must' | 'nice'
   /** Budget only: tolerance above the limit (0 strict, 0.25 "around", 0.5 "flexible around"). */
   tolerance?: number
   /**

@@ -6,10 +6,10 @@
 // Option values (families, notes, occasions, seasons, gender) are the dataset's values
 // (lib/vocab.ts), so the engine can compare them directly.
 
-import { DISLIKE_CANDIDATES, FAMILIES, GENDERS, OCCASIONS, POPULAR_NOTES, SEASONS } from '@/lib/vocab'
+import { DISLIKE_CANDIDATES, GENDERS, OCCASIONS, POPULAR_NOTES, SEASONS } from '@/lib/vocab'
 import type { Answers } from '../types'
 
-export type QuestionKind = 'text' | 'likert' | 'single' | 'multi' | 'yesno' | 'budget' | 'level'
+export type QuestionKind = 'text' | 'likert' | 'single' | 'multi' | 'yesno' | 'budget' | 'prefs'
 
 export interface Question {
   key: keyof Answers
@@ -62,7 +62,8 @@ export const STEPS: Step[] = [
     id: 'taste',
     title: 'Taste',
     questions: [
-      { key: 'families', kind: 'multi', title: 'Preferred olfactory families', options: FAMILIES },
+      // 3-position toggles (fuzzy UI): must have / nice to have / not needed.
+      { key: 'familyPrefs', kind: 'prefs', title: 'What should it smell like?' },
       { key: 'notesLiked', kind: 'multi', title: 'Notes you love', options: POPULAR_NOTES },
       { key: 'notesAvoided', kind: 'multi', title: 'Notes you cannot stand', options: DISLIKE_CANDIDATES },
       { key: 'emotions', kind: 'multi', title: 'How should it make you feel?', options: EMOTIONS },
@@ -94,9 +95,8 @@ export const STEPS: Step[] = [
       { key: 'occasion', kind: 'single', title: 'Main occasion', options: OCCASIONS },
       { key: 'seasons', kind: 'multi', title: 'Seasons', options: SEASONS },
       { key: 'gender', kind: 'single', title: 'For whom?', options: GENDERS },
-      // Fuzzy ranges of 3 levels (lib/levels.ts). Intensity is linked to the sentence.
-      { key: 'intensity', kind: 'level', title: 'Intensity' },
-      { key: 'longevity', kind: 'level', title: 'Longevity' },
+      { key: 'intensity', kind: 'likert', title: 'Intensity', scale: ['Skin scent', 'Very strong'] },
+      { key: 'longevity', kind: 'likert', title: 'Longevity (estimated)', scale: ['A few hours', 'All day'] },
       { key: 'budgetMax', kind: 'budget', title: 'Max budget ($ per 100 ml)' },
     ],
   },
@@ -104,7 +104,7 @@ export const STEPS: Step[] = [
 
 export const EMPTY_ANSWERS: Answers = {
   description: '',
-  families: [],
+  familyPrefs: {},
   notesLiked: [],
   notesAvoided: [],
   gender: null,

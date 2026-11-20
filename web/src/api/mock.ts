@@ -5,7 +5,8 @@
 // same contract (docs/api-contract.md).
 
 import { budgetFactor, budgetMembership, findBudgets, LEVEL_PHRASE, LEVEL_TOLERANCE, TIER_PRICE } from '@/lib/fuzzy'
-import { findIntensity, INTENSITY, intensityPhrase, levelFit, LONGEVITY, type Range } from '@/lib/levels'
+import { MUST_BEFORE } from '@/lib/importance'
+import { findIntensity, INTENSITY, intensityPhrase, levelFit, likertToLevel, LONGEVITY, type Range } from '@/lib/levels'
 import { BUDGET_OPTIONS, FAMILY_INFO, OCCASION_INFO, SEASONS } from '@/lib/vocab'
 import type {
   Answers,
@@ -116,7 +117,7 @@ function notesOf(cat: Catalogue, accord: string) {
   const lift = (n: string, c: number) => (c / with_.length) / ((overall.get(n) ?? 1) / cat.perfumes.length)
   // Keep typical notes (>= 1.5x more frequent here than overall), then sort by share, so the
   // option with the biggest score is also the guess.
-  const top = [...count.entries()].filter(([n, c]) => c / with_.length >= 0.08 && lift(n, c) >= 1.5)
+  const top = [...count.entries()].filter(([n, c]) => n !== accord && c / with_.length >= 0.08 && lift(n, c) >= 1.5)
     .sort((a, b) => b[1] - a[1]).slice(0, 5).map(([n, c]) => ({
     label: n, value: n, hint: `in ${Math.round((c / with_.length) * 100)}% of ${accord} perfumes`,
     score: Math.round((c / with_.length) * 100) / 100,
@@ -293,7 +294,10 @@ export async function mockInterpret({ text, answers, removed }: InterpretRequest
       key: w, ask: `Which ${item.target} notes?`, say: `${cap(item.target)} like {}.`, options: notes,
       value: chosen ?? said?.value ?? notes[0].value, state: (chosen ? 'yours' : said ? 'said' : 'guess') as 'yours' | 'said' | 'guess',
     } : undefined
+    // "definitely woody", "must have vanilla" -> must. Plain word -> nice (the 3-position toggle).
+    const importance = MUST_BEFORE.test(text.slice(0, span[0])) ? 'must' as const : 'nice' as const
     chips.push({
+      importance,
       decision,
       id: `${item.kind}:${item.target}:${span[0]}`,
       type: item.kind,
@@ -334,7 +338,8 @@ export async function mockInterpret({ text, answers, removed }: InterpretRequest
     const phrase = intensityPhrase(strength.range)
     chips.push({ id: 'intensity', type: 'intensity', label: phrase, value: strength.range.join('-'),
       score: null, source: 'rule', span: strength.span, word: word(strength.span),
-      decision: { key: 'intensity', ask: INTENSITY.question, say: 'It should be {}.', options: [], value: phrase, state: 'said', ui: 'range' } })
+      decision: { key: 'intensity', ask: INTENSITY.question, say: 'It should be {}.', value: phrase, state: 'said',
+        options: INTENSITY.levels.map((l, i) => ({ label: l, value: l, tick: INTENSITY.ticks[i] })) } })
   }
 
   chips.sort((a, b) => a.span![0] - b.span![0])
@@ -373,16 +378,20 @@ function profile(kept: Chip[], a: Answers) {
   return {
     accords: new Set(values('accord')),
     notes: new Set([...values('note'), ...decided('accord').filter((n) => !values('accord').includes(n)), ...a.notesLiked]),
-    families: new Set(a.families),
+    families: new Set(Object.keys(a.familyPrefs)),
+    mustFamilies: new Set(Object.keys(a.familyPrefs).filter((f) => a.familyPrefs[f] === 'must')),
+    mustAccords: new Set(kept.filter((c) => c.type === 'accord' && c.importance === 'must').map((c) => String(c.value))),
+    mustNotes: new Set(kept.filter((c) => c.type === 'note' && c.importance === 'must').map((c) => String(c.value))),
     avoid: new Set([...values('avoid'), ...a.notesAvoided]),
     seasons: a.seasons.length ? a.seasons : [...new Set(values('season'))],
     occasion: a.occasion ?? values('occasion')[0] ?? null,
     gender: a.gender ?? audience.find((v) => v !== 'gift') ?? null,
     gift: audience.includes('gift'),
     // Strength range: from the sentence, else from the kind of evening (date = moderate...).
-    intensity: (intensityText ? intensityText.split('-').map(Number)
+    // Refine answer first (explicit choice), else the sentence, else the kind of evening.
+    intensity: (a.intensity ? [likertToLevel(a.intensity), likertToLevel(a.intensity)] : intensityText ? intensityText.split('-').map(Number)
       : (() => { const s = EVENING_KINDS.find((k) => k.value === eveningKind)?.strength; const i = s ? INTENSITY.levels.indexOf(s) : -1; return i >= 0 ? [i, i] : null })()) as Range | null,
-    longevity: a.longevity,
+    longevity: (a.longevity ? [likertToLevel(a.longevity), likertToLevel(a.longevity)] : null) as Range | null,
     budget: a.budgetMax ?? (typeof budgetChip === 'number' ? budgetChip : null),
     budgetTolerance: a.budgetMax != null ? 0 : budgetReading?.tolerance ?? 0,
   }
@@ -479,6 +488,11 @@ export async function mockRecommend(req: RecommendRequest): Promise<RecommendRes
     let score = 0.4 * breakdown.description + 0.15 * breakdown.family + 0.15 * breakdown.emotion +
       0.1 * breakdown.occasion + 0.1 * breakdown.season + 0.1 * breakdown.intensity
     if (p.gender && p.gender !== 'unisex' && x.gender !== 'unisex' && x.gender !== p.gender) score *= 0.7
+    // "Must have" (3-position toggle): a perfume missing one is ranked much lower, not removed.
+    const missing = [...p.mustAccords].filter((acc) => !x.accords.slice(0, 5).includes(acc)).length
+      + [...p.mustNotes].filter((n) => !x.notes.includes(n)).length
+      + [...p.mustFamilies].filter((f) => f !== x.family && f !== x.family2).length
+    score *= 0.6 ** missing
     if (softAvoid && rejected(x)) score *= 0.5
     const mu = fit(x)
     score *= budgetFactor(mu) // a bit over a soft budget: kept, but penalised

@@ -12,7 +12,7 @@ import { findIntensity, intensityPhrase, type Range } from '@/lib/levels'
 import type { Chip, ChipType, Span } from '@/types'
 
 export type SyncedKey = 'seasons' | 'occasion' | 'budgetMax' | 'intensity'
-export const SYNCED_KEYS: SyncedKey[] = ['seasons', 'occasion', 'budgetMax', 'intensity']
+export const SYNCED_KEYS: SyncedKey[] = ['seasons', 'occasion', 'budgetMax']
 
 /** Budget as read in / written to the sentence: "under $150" (strict) or "around $150" (soft). */
 export interface BudgetValue {

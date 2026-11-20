@@ -25,9 +25,8 @@ import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { findBudgets, LEVEL_PHRASE, LEVEL_TOLERANCE } from '@/lib/fuzzy'
 import { sameWord, type BudgetValue } from '@/lib/textFields'
 import { BudgetSlider } from '@/questionnaire/BudgetSlider'
-import levelCounts from '@/data/levels.json'
-import { findIntensity, INTENSITY, type Range } from '@/lib/levels'
-import { LevelRange } from '@/questionnaire/LevelRange'
+import { ImportanceRow } from '@/components/FuzzyToggle'
+import type { Importance } from '@/lib/importance'
 import { cn } from '@/lib/utils'
 import type { Blank, BlankOption, Chip } from '@/types'
 
@@ -60,8 +59,8 @@ interface Props {
   onBudget: (v: BudgetValue | null) => void
   /** A decision changed from its card (Feedforward): store the user's choice for this word. */
   onDecide: (key: string, value: string) => void
-  /** Strength range changed from its card (rewrites the strength words). */
-  onIntensity: (v: Range | null) => void
+  /** Must have / nice to have / not needed on an accord or note (3-position toggle). */
+  onImportance: (chip: Chip, v: Importance) => void
   onSubmit: () => void
   loading: boolean
   refineOpen: boolean
@@ -299,7 +298,7 @@ export function Composer(props: Props) {
             // Motion (in): fade + slight rise + scale from 97%, 200 ms ease-out.
             // Motion (out): faster fade + scale to 97%, 150 ms, so leaving feels responsive.
             'duration-200 ease-out data-[state=closed]:duration-150 data-[state=open]:slide-in-from-top-1 data-[state=closed]:slide-out-to-top-1 data-[state=open]:zoom-in-[0.97] data-[state=closed]:zoom-out-[0.97]',
-            activeChip?.type === 'budget' || activeChip?.type === 'intensity' ? 'w-80' : 'w-auto max-w-sm rounded-2xl p-3.5',
+            activeChip?.type === 'budget' ? 'w-80' : 'w-auto max-w-sm rounded-2xl p-3.5',
           )}
           // Using a control inside the card pins it, so dragging the slider out of it keeps it open.
           onPointerDownCapture={() => {
@@ -324,15 +323,20 @@ export function Composer(props: Props) {
               onCommit={props.onBudget}
             />
           )}
-          {activeChip?.type === 'intensity' && (
-            // Fuzzy strength: pull the handles apart for "light to moderate".
-            <LevelRange scale={INTENSITY} counts={levelCounts.intensity}
-              value={findIntensity(value)?.range ?? null} onCommit={props.onIntensity} />
+          {(activeChip?.type === 'accord' || activeChip?.type === 'note') && activeChip.importance && (
+            // Fuzzy UI (18 s of the demo): how much do you want it? Must / nice to have / not needed.
+            <div className={cn('min-w-64', activeChip.decision && 'mb-3 border-b pb-3')}>
+              <ImportanceRow
+                name={String(activeChip.value)}
+                value={removed.includes(activeChip.id) ? 'off' : activeChip.importance}
+                onChange={(v) => props.onImportance(activeChip, v)}
+              />
+            </div>
           )}
-          {activeChip?.decision && activeChip.type !== 'budget' && activeChip.type !== 'intensity' && (
+          {activeChip?.decision && activeChip.type !== 'budget' && (
             <DecisionMenu chip={activeChip} onDecide={props.onDecide} />
           )}
-          {activeChip && activeChip.type !== 'budget' && !activeChip.decision && (
+          {activeChip && activeChip.type !== 'budget' && !activeChip.decision && !activeChip.importance && (
             <ReadingMenu
               chip={activeChip}
               removed={removed.includes(activeChip.id)}
