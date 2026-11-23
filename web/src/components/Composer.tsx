@@ -177,7 +177,9 @@ export function Composer(props: Props) {
   // Keep showing the last known chip meanwhile, otherwise the card empties and closes.
   const [lastChip, setLastChip] = useState<Chip | null>(null)
   const foundChip = wordChips.find((c) => c.id === shownId)
-  if (foundChip && foundChip !== lastChip) setLastChip(foundChip)
+  // Compare by content: some chips (the price one) are rebuilt on every render, so comparing
+  // objects would set state on every render and loop ("Too many re-renders").
+  if (foundChip && JSON.stringify(foundChip) !== JSON.stringify(lastChip)) setLastChip(foundChip)
   const activeChip = foundChip ?? (lastChip?.id === shownId ? lastChip : undefined)
   const activeBlank = blanks.find((b) => b.id === shownId)
   const open = !!active && (activeChip?.id === active.id || blanks.some((b) => b.id === active.id))
