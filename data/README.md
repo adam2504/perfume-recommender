@@ -7,7 +7,8 @@ on 17/11/2026), from the Hugging Face dataset
 
 How it was built (cleaning, families, seasons, prices) is in
 `notebooks/01_dataset_valentine.ipynb` (comments in French). The notebook reads the raw file
-`data/raw/perfume_metadata.csv`, which stays in Valentine's repo (not copied here).
+`data/raw/perfume_metadata.csv`. Since 27/11/2026 that raw file is in this repo too (unchanged copy of the
+Hugging Face file, same CC-BY-4.0 licence and credit), for the new processing in `data/01_raw_data_processing.ipynb`.
 
 ## `perfumes.csv`: 255 perfumes
 
