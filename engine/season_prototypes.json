@@ -1,0 +1,30 @@
+{
+  "spring": [
+    "planting seedlings in the garden",
+    "easter egg hunt in the yard",
+    "baby ducklings by the pond",
+    "picnic on damp grass",
+    "tulips popping up along the walkway"
+  ],
+  "summer": [
+    "heatwave on the pavement",
+    "swimming pool on a sunny afternoon",
+    "fourth of july fireworks at night",
+    "ice cream melting on a walk",
+    "road trip with the ac blasting"
+  ],
+  "fall": [
+    "raking leaves in the yard",
+    "trick or treating on halloween",
+    "back to school morning rush",
+    "football game on a chilly saturday",
+    "harvest festival in town"
+  ],
+  "winter": [
+    "shoveling snow off the driveway",
+    "ice skating outdoors",
+    "new year's eve countdown",
+    "frost on the car windshield",
+    "hot cocoa after sledding"
+  ]
+}
