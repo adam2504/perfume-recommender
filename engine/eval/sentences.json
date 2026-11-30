@@ -1,0 +1,345 @@
+[
+  {
+    "id": "eval_01",
+    "category": "accord_and_olfactive_family",
+    "query": "I want a woody, warm spicy perfume with amber, not overly sweet.",
+    "expected_accords": [
+      "woody",
+      "warm spicy",
+      "amber"
+    ],
+    "expected_notes": [],
+    "constraints": {
+      "include": [
+        "woody",
+        "warm spicy",
+        "amber"
+      ],
+      "exclude": [
+        "sweet",
+        "vanilla",
+        "caramel",
+        "gourmand"
+      ],
+      "gender": null,
+      "season_or_occasion": null
+    },
+    "pass_criteria": [
+      "Top-3 recommendations include at least two of woody, warm spicy, or amber in their main accords.",
+      "Sweet or heavy gourmand accords are absent or strictly secondary in the returned profiles.",
+      "Explanations explicitly reference woody, spicy, and amber qualities while noting restrained sweetness."
+    ]
+  },
+  {
+    "id": "eval_02",
+    "category": "accord_and_olfactive_family",
+    "query": "Recommend a fresh, aquatic citrus scent for hot summer days.",
+    "expected_accords": [
+      "fresh",
+      "aquatic",
+      "citrus",
+      "marine"
+    ],
+    "expected_notes": [
+      "bergamot",
+      "lemon",
+      "sea notes"
+    ],
+    "constraints": {
+      "include": [
+        "fresh",
+        "aquatic",
+        "citrus"
+      ],
+      "exclude": [
+        "heavy oud",
+        "animalic",
+        "heavy balsamic"
+      ],
+      "gender": null,
+      "season_or_occasion": "hot summer days"
+    },
+    "pass_criteria": [
+      "All top-3 recommendations feature citrus, fresh, or aquatic/marine as dominant accords.",
+      "Recommendations suit warm-weather wear without heavy resinous or dense winter profiles.",
+      "Justifications connect freshness and citrus longevity or crispness to hot weather."
+    ]
+  },
+  {
+    "id": "eval_03",
+    "category": "accord_and_olfactive_family",
+    "query": "Looking for something powdery and floral with iris, similar to a classic makeup bag.",
+    "expected_accords": [
+      "powdery",
+      "floral",
+      "iris",
+      "violet"
+    ],
+    "expected_notes": [
+      "iris",
+      "orris",
+      "violet",
+      "rice powder",
+      "musk"
+    ],
+    "constraints": {
+      "include": [
+        "powdery",
+        "floral",
+        "iris"
+      ],
+      "exclude": [],
+      "gender": null,
+      "season_or_occasion": null
+    },
+    "pass_criteria": [
+      "At least 2 of the top-3 fragrances contain iris or orris in their note list and powdery/floral in main accords.",
+      "System correctly interprets the 'classic makeup bag' metaphor as cosmetic, waxy-powdery iris/violet profiles.",
+      "Results avoid sharp, purely green, or overtly fruity florals that contradict a cosmetic powdery profile."
+    ]
+  },
+  {
+    "id": "eval_04",
+    "category": "note_specific",
+    "query": "Show me fragrances with bergamot in the opening and sandalwood or vanilla in the base.",
+    "expected_accords": [
+      "citrus",
+      "woody",
+      "vanilla"
+    ],
+    "expected_notes": [
+      "bergamot",
+      "sandalwood",
+      "vanilla"
+    ],
+    "constraints": {
+      "include": [
+        "bergamot (top)",
+        "sandalwood OR vanilla (base)"
+      ],
+      "exclude": [],
+      "gender": null,
+      "season_or_occasion": null
+    },
+    "pass_criteria": [
+      "Returned fragrances list bergamot among top notes (or opening) and sandalwood and/or vanilla among base notes.",
+      "System distinguishes pyramid position rather than matching notes indiscriminately.",
+      "Each recommendation cites both the citrus opening and creamy woody/vanilla dry-down."
+    ]
+  },
+  {
+    "id": "eval_05",
+    "category": "note_specific",
+    "query": "I love patchouli and leather, but I want something smooth and wearable rather than harsh.",
+    "expected_accords": [
+      "leather",
+      "patchouli",
+      "woody",
+      "warm spicy",
+      "amber"
+    ],
+    "expected_notes": [
+      "patchouli",
+      "leather",
+      "suede"
+    ],
+    "constraints": {
+      "include": [
+        "patchouli",
+        "leather",
+        "smooth/wearable character"
+      ],
+      "exclude": [
+        "harsh",
+        "overly smoky",
+        "barnyard animalic"
+      ],
+      "gender": null,
+      "season_or_occasion": null
+    },
+    "pass_criteria": [
+      "Top results feature both leather (or suede) and patchouli in their note or accord profile.",
+      "Selected fragrances lean toward refined, suede-like, or amber-rounded blends rather than aggressive tarry leather.",
+      "Rationale explains how supporting notes soften the patchouli and leather."
+    ]
+  },
+  {
+    "id": "eval_06",
+    "category": "vibe_and_cold_start",
+    "query": "Something cozy, smoky, and mysterious for a winter evening.",
+    "expected_accords": [
+      "smoky",
+      "amber",
+      "woody",
+      "warm spicy",
+      "balsamic"
+    ],
+    "expected_notes": [
+      "incense",
+      "guaiac wood",
+      "amber",
+      "tobacco",
+      "tonka bean"
+    ],
+    "constraints": {
+      "include": [
+        "smoky",
+        "warm/cozy base"
+      ],
+      "exclude": [
+        "aquatic",
+        "sharp citrus"
+      ],
+      "gender": null,
+      "season_or_occasion": "winter evening"
+    },
+    "pass_criteria": [
+      "Top-3 recommendations map 'cozy, smoky, and mysterious' to smoky, incense, amber, or woody-balsamic accords.",
+      "All suggested scents are appropriate for cold-weather evening wear.",
+      "Descriptions translate the user's mood adjectives into concrete scent traits."
+    ]
+  },
+  {
+    "id": "eval_07",
+    "category": "vibe_and_cold_start",
+    "query": "I really like clean, soapy, musky scents—what else would fit my taste?",
+    "expected_accords": [
+      "musky",
+      "soapy",
+      "aldehydic",
+      "fresh",
+      "powdery",
+      "white floral"
+    ],
+    "expected_notes": [
+      "white musk",
+      "aldehydes",
+      "neroli",
+      "iris"
+    ],
+    "constraints": {
+      "include": [
+        "musky",
+        "soapy",
+        "clean"
+      ],
+      "exclude": [
+        "heavy gourmand",
+        "oud",
+        "animalic"
+      ],
+      "gender": null,
+      "season_or_occasion": null
+    },
+    "pass_criteria": [
+      "Recommendations share clean musky, soapy, or aldehydic accords without simply repeating identical clones.",
+      "At least one recommendation introduces an adjacent clean facet (e.g., aldehydic floral, clean neroli, or skin musk).",
+      "Explanations link the new suggestions back to the user's clean, soapy, musky baseline."
+    ]
+  },
+  {
+    "id": "eval_08",
+    "category": "vibe_and_cold_start",
+    "query": "I'm new to perfumes and don't know notes yet; suggest a versatile everyday fragrance.",
+    "expected_accords": [
+      "fresh",
+      "citrus",
+      "woody",
+      "aromatic",
+      "musky"
+    ],
+    "expected_notes": [],
+    "constraints": {
+      "include": [
+        "versatile",
+        "crowd-pleasing",
+        "everyday wear"
+      ],
+      "exclude": [
+        "polarizing niche",
+        "heavy animalic",
+        "intense oud"
+      ],
+      "gender": null,
+      "season_or_occasion": "everyday"
+    },
+    "pass_criteria": [
+      "Recommendations avoid jargon-heavy explanations and describe scents in accessible everyday language.",
+      "Suggested fragrances are balanced, multi-season, and broadly approachable (e.g., fresh woody, clean citrus-musk).",
+      "Response offers clear guidance on what makes each option easy to wear daily."
+    ]
+  },
+  {
+    "id": "eval_09",
+    "category": "constraints_and_edge_cases",
+    "query": "Give me an affordable unisex green or aromatic scent that isn't heavy on oud.",
+    "expected_accords": [
+      "green",
+      "aromatic",
+      "herbal",
+      "fresh spicy",
+      "woody"
+    ],
+    "expected_notes": [
+      "fig leaf",
+      "galbanum",
+      "vetiver",
+      "basil",
+      "lavender",
+      "tea"
+    ],
+    "constraints": {
+      "include": [
+        "green OR aromatic",
+        "unisex",
+        "budget-friendly/affordable"
+      ],
+      "exclude": [
+        "oud"
+      ],
+      "gender": "unisex",
+      "season_or_occasion": null
+    },
+    "pass_criteria": [
+      "All top-3 recommendations are marketed or tagged as unisex and feature green or aromatic main accords.",
+      "Zero recommendations contain oud as a prominent note or main accord.",
+      "Recommendations respect the affordability constraint (or explicitly flag price tier if price metadata is unavailable)."
+    ]
+  },
+  {
+    "id": "eval_10",
+    "category": "constraints_and_edge_cases",
+    "query": "Can you recommend a perfume that smells like freshly baked croissants and espresso?",
+    "expected_accords": [
+      "sweet",
+      "coffee",
+      "vanilla",
+      "warm spicy",
+      "nutty",
+      "caramel"
+    ],
+    "expected_notes": [
+      "coffee",
+      "espresso",
+      "vanilla",
+      "butter",
+      "wheat",
+      "tonka bean",
+      "almond"
+    ],
+    "constraints": {
+      "include": [
+        "coffee/espresso",
+        "pastry/gourmand"
+      ],
+      "exclude": [],
+      "gender": null,
+      "season_or_occasion": null
+    },
+    "pass_criteria": [
+      "System retrieves realistic coffee-gourmand or café-inspired fragrances rather than hallucinating non-existent perfumes.",
+      "If exact 'croissant' notes are scarce in the catalog, system transparently bridges the gap using coffee + buttery/vanilla/toasted gourmand accords.",
+      "Top recommendations prominently feature coffee or gourmand accords."
+    ]
+  }
+]
