@@ -52,3 +52,19 @@ It is estimated, not measured: concentration read in the name (extrait, parfum, 
 eau de toilette, cologne = shorter) plus the main accords (woods, ambers, gourmands, leather =
 longer, citrus and aquatic = shorter), then split in thirds. Replace it with real Fragrantica
 longevity votes if the dataset teammate can add them.
+
+## `processed/perfumes.csv`: the new table (255 perfumes, 97 columns)
+
+Built from the raw file by `data/01_raw_data_processing.ipynb`, with the reasons for each choice.
+Same source and licence (CC-BY-4.0). The app still reads `data/perfumes.csv` until it is switched.
+
+| Columns | Content |
+|---|---|
+| `url` | identifies a perfume (255 different) |
+| `name`, `brand`, `gender`, `image_url` | display and filter |
+| `description`, `description_words` | raw description with tidy spaces, and its number of words |
+| `votes_*` (6) | seasons, day and night, 0 to 1, relative to the perfume's most voted option |
+| `accord_*` (64) | strength of each accord, 0 to 1, 0 when not listed |
+| `family_*` (11), `main_family` | strongest accord of each family, and the family name for display. Our own grouping |
+| `top_list`, `middle_list`, `base_list` | clean notes (412 different), `; `-separated |
+| `price_per_100ml_usd`, `price_tier`, `price_source`, `source_url`, `intensity` | reused from Valentine's dataset. Intensity is an estimate. 73 perfumes have no price |
