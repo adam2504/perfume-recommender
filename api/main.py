@@ -1,30 +1,38 @@
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
-from engine import recommend
+from engine import recommend, interpret
 
 app = FastAPI(title="Perfume recommender")
 
 class Answers(BaseModel):
     description: str = Field(min_length=1)
-    familyPrefs: dict[str, str] | None = Field(default_factory=dict)
-    notesLiked: list[str] | None = Field(default_factory=list)
-    notesAvoided: list[str] | None = Field(default_factory=list)
-    emotions: list[str] | None = Field(default_factory=list)
-    seasons: list[str] | None = Field(default_factory=list)
+    familyPrefs: dict[str, str] = {}
+    notesLiked: list[str] = []
+    notesAvoided: list[str] = []
+    emotions: list[str] = []
+    seasons: list[str] = []
     gender: str | None = None
     occasion: str | None = None
     intensity: int | None = None
     longevity: int | None = None
     budgetMax: float | None = None
     hasReference: bool | None = None
-    emotionText: str | None = Field(default_factory=lambda: "")
-    referencePerfume: str | None = Field(default_factory=lambda: "")
-    avoid: list[str] | None = Field(default_factory=list)
-    clarifications: dict[str, str | None] | None = Field(default_factory=dict) 
+    emotionText: str = ""
+    referencePerfume: str = ""
+    avoid: str = ""
+    clarifications: dict[str, str | None] = {}
 
 class RecommendRequest(BaseModel):
     answers: Answers
+
+class InterpretAnswers(Answers):          # everything from Answers...
+    description: str = ""                 # ...but description is now optional
+
+class InterpretRequest(BaseModel):
+    text: str = Field(min_length=1)
+    answers: InterpretAnswers = Field(default_factory=InterpretAnswers)
+    removed: list[str] = []
 
 @app.get("/health")
 def health():
@@ -34,3 +42,6 @@ def health():
 def recommend_route(request: RecommendRequest):
     return recommend(request.answers.model_dump(), None)
 
+@app.post("/interpret")
+def interpret_route(request: InterpretRequest):
+    return interpret(request.text, request.answers.model_dump(), request.removed)
