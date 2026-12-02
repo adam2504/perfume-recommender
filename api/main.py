@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from engine import get_engine, interpret, recommend
@@ -58,6 +59,15 @@ async def lifespan(app):
     logger.info("stopping")      # runs once, when you stop the server (Ctrl+C)
 
 app = FastAPI(title="Perfume recommender", lifespan=lifespan)
+
+# Which web pages may call this API from a browser (CORS).
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=r"http://localhost:\d+",                       # the app in development, any port
+    allow_origins=["https://perfume-recommender-jade.vercel.app"],     # the app online
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
 
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
