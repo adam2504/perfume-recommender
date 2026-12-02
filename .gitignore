@@ -9,3 +9,4 @@ __pycache__/
 .ipynb_checkpoints/
 # embeddings cache, can be regenerated
 engine/cache/
+logs/

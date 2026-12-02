@@ -1,10 +1,23 @@
+import logging
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from pydantic import BaseModel, Field
 
 from engine import get_engine, interpret, recommend
+
+# Logs: one line per event, in the terminal AND in logs/api.log (kept after the server stops).
+LOG_DIR = Path(__file__).resolve().parent.parent / "logs"
+LOG_DIR.mkdir(exist_ok=True)
+
+logger = logging.getLogger("api")          # our own logger, so other libraries keep their settings
+logger.setLevel(logging.INFO)
+formatter = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+for handler in [logging.StreamHandler(), logging.FileHandler(LOG_DIR / "api.log", encoding="utf-8")]:
+    handler.setFormatter(formatter)
+    logger.addHandler(handler)
 
 class Answers(BaseModel):
     description: str = Field(min_length=1)
@@ -40,18 +53,22 @@ async def lifespan(app):
     get_engine()          # initialize the engine (loads models, etc.)
     interpret("warm up")
     recommend(answers={"description": "warm up"})
-    print("engine initialized")      # runs once, before the first request
+    logger.info("engine initialized")
     yield                  # the server runs here, answering requests
-    print("stopping")      # runs once, when you stop the server (Ctrl+C)
+    logger.info("stopping")      # runs once, when you stop the server (Ctrl+C)
 
 app = FastAPI(title="Perfume recommender", lifespan=lifespan)
 
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
     start = time.perf_counter()
-    response = await call_next(request)          # runs the route
+    try:
+        response = await call_next(request)          # runs the route
+    except Exception:
+        logger.exception("%s %s crashed", request.method, request.url.path)   # ERROR, with the traceback
+        raise
     ms = (time.perf_counter() - start) * 1000
-    print(request.method, request.url.path, response.status_code, f"{ms:.0f} ms")
+    logger.info("%s %s %s %.0f ms", request.method, request.url.path, response.status_code, ms)
     return response
 
 @app.get("/health")
@@ -62,11 +79,11 @@ def health():
 def recommend_route(request: RecommendRequest):
     recommendation = recommend(request.answers.model_dump(), None)
     names = [perfume["name"] for perfume in recommendation["results"]]
-    print(f'recommend: "{request.answers.description}" -> {", ".join(names)}')
+    logger.info('recommend: "%s" -> %s', request.answers.description, ", ".join(names))
     return recommendation
 
 @app.post("/interpret")
 def interpret_route(request: InterpretRequest):
     result = interpret(request.text, request.answers.model_dump(), request.removed)
-    print(f'interpret: {len(result["chips"])} chips')
+    logger.info('interpret: "%s" -> %d chips', request.text, len(result["chips"]))
     return result
