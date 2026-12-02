@@ -1,0 +1,15 @@
+# Only what the API needs goes into the image. Everything else is excluded:
+# the .venv (1.3 GB), the web app, notebooks, git history, logs (users' sentences).
+*
+!requirements.txt
+!api/
+!engine/
+!data/processed/
+
+# Inside the allowed folders, still leave out what the server does not need.
+engine/cache/
+engine/notebooks/
+engine/eval/
+engine/tests/
+**/__pycache__/
+**/*.pyc
