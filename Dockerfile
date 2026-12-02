@@ -10,10 +10,14 @@ FROM python:3.12-slim
 # 2. Settings for the whole image.
 #    - no .pyc files, and logs printed straight away (not kept in a buffer)
 #    - the model is stored inside the image, in /app/.hf
+#    - PyTorch uses one thread: on a small server CPU (Render free: "less than 1 CPU"),
+#      many threads compete for it and every request gets slower
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    HF_HOME=/app/.hf
+    HF_HOME=/app/.hf \
+    OMP_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1
 
 WORKDIR /app
 
