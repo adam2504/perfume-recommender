@@ -68,5 +68,5 @@ def recommend_route(request: RecommendRequest):
 @app.post("/interpret")
 def interpret_route(request: InterpretRequest):
     result = interpret(request.text, request.answers.model_dump(), request.removed)
-    print(f'interpret: "{request.text}" -> {result}')
+    print(f'interpret: {len(result["chips"])} chips')
     return result
