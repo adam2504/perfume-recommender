@@ -6,15 +6,6 @@ from pydantic import BaseModel, Field
 
 from engine import get_engine, interpret, recommend
 
-@asynccontextmanager
-async def lifespan(app):
-    get_engine()          # initialize the engine (loads models, etc.)
-    interpret("warm up")
-    recommend("warm up")
-    print("engine initialized")      # runs once, before the first request
-    yield                  # the server runs here, answering requests
-    print("stopping")      # runs once, when you stop the server (Ctrl+C)
-
 class Answers(BaseModel):
     description: str = Field(min_length=1)
     familyPrefs: dict[str, str] = {}
@@ -44,6 +35,15 @@ class InterpretRequest(BaseModel):
     answers: InterpretAnswers = Field(default_factory=InterpretAnswers)
     removed: list[str] = []
 
+@asynccontextmanager
+async def lifespan(app):
+    get_engine()          # initialize the engine (loads models, etc.)
+    interpret("warm up")
+    recommend(answers={"description": "warm up"})
+    print("engine initialized")      # runs once, before the first request
+    yield                  # the server runs here, answering requests
+    print("stopping")      # runs once, when you stop the server (Ctrl+C)
+
 app = FastAPI(title="Perfume recommender", lifespan=lifespan)
 
 @app.middleware("http")
@@ -60,8 +60,13 @@ def health():
 
 @app.post("/recommend")
 def recommend_route(request: RecommendRequest):
-    return recommend(request.answers.model_dump(), None)
+    recommendation = recommend(request.answers.model_dump(), None)
+    names = [perfume["name"] for perfume in recommendation["results"]]
+    print(f'recommend: "{request.answers.description}" -> {", ".join(names)}')
+    return recommendation
 
 @app.post("/interpret")
 def interpret_route(request: InterpretRequest):
-    return interpret(request.text, request.answers.model_dump(), request.removed)
+    result = interpret(request.text, request.answers.model_dump(), request.removed)
+    print(f'interpret: "{request.text}" -> {result}')
+    return result
