@@ -1,12 +1,12 @@
 from fastapi import FastAPI
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from engine import recommend
 
 app = FastAPI(title="Perfume recommender")
 
 class Answers(BaseModel):
-    description: str
+    description: str = Field(min_length=1)
 
 class RecommendRequest(BaseModel):
     answers: Answers
@@ -17,5 +17,5 @@ def health():
 
 @app.post("/recommend")
 def recommend_route(request: RecommendRequest):
-    return recommend(request.answers.description, request.get("chips"))
+    return recommend(request.answers.model_dump(), None)
 
