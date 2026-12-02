@@ -1,9 +1,18 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
-from engine import recommend, interpret
+from engine import recommend, interpret, get_engine
 
-app = FastAPI(title="Perfume recommender")
+@asynccontextmanager
+async def lifespan(app):
+    get_engine()          # initialize the engine (loads models, etc.)
+    interpret("warm up")
+    print("engine initialized")      # runs once, before the first request
+    yield                  # the server runs here, answering requests
+    print("stopping")      # runs once, when you stop the server (Ctrl+C)
+
+app = FastAPI(title="Perfume recommender", lifespan=lifespan)
 
 class Answers(BaseModel):
     description: str = Field(min_length=1)
