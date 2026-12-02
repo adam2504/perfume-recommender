@@ -529,7 +529,7 @@ def build_reading(kept: list[dict], a: dict) -> str:
     if p["occasion"]:
         parts.append(OCCASION_PHRASE.get(p["occasion"], f"for {p['occasion']}"))
     if p["budget"] is not None:
-        parts.append(f"{'flexibly around' if p['tolerance'] >= 0.5 else 'around' if p['tolerance'] > 0 else 'under'} ${p['budget']}")
+        parts.append(f"{'flexibly around' if p['tolerance'] >= 0.5 else 'around' if p['tolerance'] > 0 else 'under'} ${p['budget']:g}")
     parts += [f"no {x}" for x in p["avoid"]]
     return ", ".join(parts)
 
