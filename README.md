@@ -1,5 +1,7 @@
 # Perfume recommender (NLP project, ING5, theme 6)
 
+[![CI](https://github.com/adam2504/perfume-recommender/actions/workflows/ci.yml/badge.svg)](https://github.com/adam2504/perfume-recommender/actions/workflows/ci.yml)
+
 Users describe the perfume they want in free text and answer a questionnaire.
 A semantic engine (embeddings + cosine similarity + scoring) compares that to ~255 reference
 perfumes and returns the top 3, with per-category scores and an explanation.
