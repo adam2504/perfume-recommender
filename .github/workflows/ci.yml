@@ -1,0 +1,75 @@
+# CI: GitHub checks every push and pull request before anything goes live.
+# Two jobs run in parallel on GitHub's Linux machines:
+#   1. python: install the engine's libraries and run the tests (engine, then API)
+#   2. web:    install the app, lint it and build it (the same build Vercel runs)
+# CD: Render and Vercel deploy by themselves on each push to main. Set them to wait
+# for these two checks, so a commit that breaks a test never reaches the live site.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Read the code, nothing else (a workflow gets no more rights than it needs).
+permissions:
+  contents: read
+
+# A new push to the same branch cancels the run still going for the previous one.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Engine and API tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      # Same Python as the Dockerfile. "cache: pip" keeps downloaded packages between runs.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      # Same trick as the Dockerfile: CPU-only PyTorch first (no 3 GB of GPU libraries),
+      # then the rest. torch==2.15.0 in requirements.txt is then already satisfied.
+      - name: Install dependencies
+        run: |
+          pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+
+      # Keep the downloaded MiniLM model between runs, so each run doesn't fetch it again.
+      - name: Cache the embedding model
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/huggingface
+          key: hf-all-MiniLM-L6-v2
+
+      - name: Run tests
+        run: python -m pytest engine/tests api/tests -q
+
+  web:
+    name: Web app lint and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # npm ci installs exactly what package-lock.json says (npm install may update it).
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
