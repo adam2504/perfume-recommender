@@ -648,7 +648,10 @@ def recommend(answers: dict, chips: dict | None = None, n: int = 3) -> dict:
         x = eng.df.loc[i]
         signals = {c[2:]: float(row[c]) for c in signal_cols}
         matched = [acc for acc in p["accords"] if acc in eng.accords and x[f"accord_{acc}"] > 0] + [nt for nt in p["notes"] if nt in x["notes"]]
-        breakdown = {k: round(signals.get(k, 0.5), 2) for k in ["description", "family", "emotion", "occasion", "season", "intensity"]}
+        # A category the user did not ask about is left out of the score, so it is None here
+        # (the app shows "not asked"), not a made-up 0.5.
+        breakdown = {k: round(signals[k], 2) if k in signals else None
+                     for k in ["description", "family", "emotion", "occasion", "season", "intensity"]}
         results.append({
             "id": x["id"], "name": x["name"], "brand": x["brand"], "family": x["main_family"],
             "price": None if pd.isna(x["price_per_100ml_usd"]) else round(float(x["price_per_100ml_usd"]), 2),

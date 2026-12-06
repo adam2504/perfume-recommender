@@ -183,14 +183,16 @@ export interface RecommendRequest {
   chips: { kept: Chip[]; removed: string[] }
 }
 
-/** Per-category affinity scores in [0, 1]. Drives the bars and the radar chart. */
+/** Per-category affinity scores in [0, 1]. Drives the bars and the radar chart.
+ *  null = the user did not ask about this category: it is left out of the score, and the UI
+ *  shows "not asked" instead of a bar (contract v4.7). */
 export interface ScoreBreakdown {
-  description: number // cosine(user description, perfume description)
-  family: number
-  emotion: number
-  occasion: number
-  season: number
-  intensity: number
+  description: number | null // cosine(user description, perfume description)
+  family: number | null
+  emotion: number | null
+  occasion: number | null
+  season: number | null
+  intensity: number | null
 }
 
 export interface Recommendation {

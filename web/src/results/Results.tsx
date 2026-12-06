@@ -158,14 +158,24 @@ function GrowingBar({ value, delay, label, tone }: { value: number; delay: numbe
 function Bars({ r, keys, delay, tone }: { r: Recommendation; keys: (keyof ScoreBreakdown)[]; delay: number; tone: 'brand' | 'muted' }) {
   return (
     // Per-category affinity. This is what shows HOW the score is obtained.
+    // null = not asked: left out of the score, so no bar (a 0.5 bar would read as "half a match").
     <dl className="flex flex-col gap-1.5">
-      {keys.map((k) => (
-        <div key={k} className="grid grid-cols-[5.5rem_1fr_2.25rem] items-center gap-2 text-xs">
-          <dt className="text-muted-foreground">{LABELS[k]}</dt>
-          <dd><GrowingBar value={pct(r.breakdown[k])} delay={delay} tone={tone} label={`${LABELS[k]} ${r.breakdown[k].toFixed(2)}`} /></dd>
-          <dd className="text-right tabular-nums">{r.breakdown[k].toFixed(2)}</dd>
-        </div>
-      ))}
+      {keys.map((k) => {
+        const v = r.breakdown[k]
+        return (
+          <div key={k} className="grid grid-cols-[5.5rem_1fr_2.25rem] items-center gap-2 text-xs">
+            <dt className="text-muted-foreground">{LABELS[k]}</dt>
+            {v == null ? (
+              <dd className="col-span-2 text-muted-foreground/70 italic">not asked, left out of the score</dd>
+            ) : (
+              <>
+                <dd><GrowingBar value={pct(v)} delay={delay} tone={tone} label={`${LABELS[k]} ${v.toFixed(2)}`} /></dd>
+                <dd className="text-right tabular-nums">{v.toFixed(2)}</dd>
+              </>
+            )}
+          </div>
+        )
+      })}
     </dl>
   )
 }
@@ -215,8 +225,9 @@ function HeroCard({ r, delay }: { r: Recommendation; delay: number }) {
 
 /** #2 and #3: compact card, grey bars, 3 key scores (description + the 2 strongest others). */
 function SmallCard({ r, rank, delay }: { r: Recommendation; rank: number; delay: number }) {
-  const strongest = KEYS.filter((k) => k !== 'description')
-    .sort((a, b) => r.breakdown[b] - r.breakdown[a])
+  // The 2 strongest categories the user asked about (unasked ones have no score to compare).
+  const strongest = KEYS.filter((k) => k !== 'description' && r.breakdown[k] != null)
+    .sort((a, b) => (r.breakdown[b] ?? 0) - (r.breakdown[a] ?? 0))
     .slice(0, 2)
   return (
     <Card size="sm" className="h-full">
@@ -287,10 +298,13 @@ function RadarCard({ results }: { results: Recommendation[] }) {
   const config = Object.fromEntries(
     results.map((r, i) => [r.id, { label: r.name, color: `var(--chart-${i + 1})` }]),
   ) satisfies ChartConfig
+  // Only the categories the user asked about get an axis (the others have no score).
+  const asked = KEYS.filter((k) => results.some((r) => r.breakdown[k] != null))
+  const notAsked = KEYS.filter((k) => !asked.includes(k)).map((k) => LABELS[k].toLowerCase())
   // recharts wants one row per axis: { category, m1: 0.8, m3: 0.6, ... }
-  const rows = KEYS.map((k) => ({
+  const rows = asked.map((k) => ({
     category: LABELS[k],
-    ...Object.fromEntries(results.map((r) => [r.id, r.breakdown[k]])),
+    ...Object.fromEntries(results.map((r) => [r.id, r.breakdown[k] ?? 0])),
   }))
 
   return (
@@ -300,9 +314,11 @@ function RadarCard({ results }: { results: Recommendation[] }) {
         <CardDescription>
           Description = cosine similarity between your text and each perfume description (semantic).
           The other axes compare your answers with the perfume attributes.
+          {notAsked.length > 0 && ` Not asked, so left out: ${notAsked.join(', ')}.`}
         </CardDescription>
       </CardHeader>
-      <CardContent>
+      {/* A radar needs at least 3 axes. With fewer, the bars on the cards already say it all. */}
+      {asked.length >= 3 && <CardContent>
         <ChartContainer config={config} className="mx-auto aspect-square max-h-80">
           <RadarChart data={rows} outerRadius="70%">
             <ChartTooltip cursor={false} content={<ChartTooltipContent />} />
@@ -316,7 +332,7 @@ function RadarCard({ results }: { results: Recommendation[] }) {
             <ChartLegend content={<ChartLegendContent />} />
           </RadarChart>
         </ChartContainer>
-      </CardContent>
+      </CardContent>}
     </Card>
   )
 }

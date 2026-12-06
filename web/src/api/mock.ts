@@ -64,6 +64,17 @@ const ALIASES: Record<string, string> = {
   clean: 'soapy', soap: 'soapy', creamy: 'lactonic', milky: 'lactonic', boozy: 'alcohol',
 }
 
+/** Refine's 11 families (the engine's) -> the 9 families of this offline catalogue.
+ *  Musky & Powdery has no old equivalent, so it matches nothing here. */
+const NEW_TO_OLD_FAMILY: Record<string, string[]> = {
+  Citrus: ['Citrus & Fresh'], 'Fresh & Aquatic': ['Aquatic', 'Citrus & Fresh'], 'Aromatic & Green': ['Aromatic'],
+  Floral: ['Floral'], Fruity: ['Fruity'], 'Sweet & Gourmand': ['Gourmand'], Spicy: ['Amber & Spicy'],
+  'Amber & Resins': ['Amber & Spicy'], 'Woods & Mosses': ['Woody'], 'Musky & Powdery': [], 'Leather & Smoky': ['Leather & Smoky'],
+}
+const oldFamilies = (f: string) => NEW_TO_OLD_FAMILY[f] ?? [f]
+/** Same weights as the real engine. */
+const WEIGHTS = { description: 0.4, family: 0.25, season: 0.1, occasion: 0.1, intensity: 0.1, emotion: 0.05 }
+
 /**
  * Vague words: the engine cannot rank on them alone, so it asks "what kind of X?".
  * value = accord the answer means, text = word written before the vague word ("citrusy fresh").
@@ -73,17 +84,17 @@ const VAGUE_WORDS: Record<string, Pick<Blank, 'question' | 'options'>> = {
     question: 'What kind of fresh?',
     options: [
       { label: 'Citrus', icon: 'citrus', value: 'citrus', hint: 'lemon, bergamot, grapefruit', text: 'citrusy' },
-      { label: 'Sea & clean water', icon: 'water', value: 'aquatic', hint: FAMILY_INFO.Aquatic.examples, text: 'aquatic' },
-      { label: 'Herbs & lavender', icon: 'leaf', value: 'herbal', hint: FAMILY_INFO.Aromatic.examples, text: 'herbal' },
+      { label: 'Sea & clean water', icon: 'water', value: 'aquatic', hint: FAMILY_INFO['Fresh & Aquatic'].examples, text: 'aquatic' },
+      { label: 'Herbs & lavender', icon: 'leaf', value: 'herbal', hint: FAMILY_INFO['Aromatic & Green'].examples, text: 'herbal' },
       { label: 'Clean and soapy', icon: 'clean', value: 'soapy', hint: 'soap, linen, white musk', text: 'clean' },
     ],
   },
   warm: {
     question: 'What kind of warm?',
     options: [
-      { label: 'Warm & spicy', icon: 'flame', value: 'warm spicy', hint: FAMILY_INFO['Amber & Spicy'].examples, text: 'spicy' },
-      { label: 'Woody', icon: 'tree', value: 'woody', hint: FAMILY_INFO.Woody.examples, text: 'woody' },
-      { label: 'Sweet & edible', icon: 'candy', value: 'sweet', hint: FAMILY_INFO.Gourmand.examples, text: 'sweet' },
+      { label: 'Warm & spicy', icon: 'flame', value: 'warm spicy', hint: FAMILY_INFO.Spicy.examples, text: 'spicy' },
+      { label: 'Woody', icon: 'tree', value: 'woody', hint: FAMILY_INFO['Woods & Mosses'].examples, text: 'woody' },
+      { label: 'Sweet & edible', icon: 'candy', value: 'sweet', hint: FAMILY_INFO['Sweet & Gourmand'].examples, text: 'sweet' },
     ],
   },
   elegant: {
@@ -380,9 +391,10 @@ function profile(kept: Chip[], a: Answers) {
   return {
     accords: new Set(values('accord')),
     notes: new Set([...values('note'), ...decided('accord').filter((n) => !values('accord').includes(n)), ...a.notesLiked]),
-    families: new Set(Object.keys(a.familyPrefs)),
+    // Refine uses the engine's 11 families; this offline catalogue still has the 9 older ones.
+    families: new Set(Object.keys(a.familyPrefs).flatMap(oldFamilies)),
     // "Nice to have" (fuzzy toggle middle): counts half.
-    niceFamilies: new Set(Object.keys(a.familyPrefs).filter((f) => a.familyPrefs[f] === 'nice')),
+    niceFamilies: new Set(Object.keys(a.familyPrefs).filter((f) => a.familyPrefs[f] === 'nice').flatMap(oldFamilies)),
     nice: new Set(kept.filter((c) => (c.type === 'accord' || c.type === 'note') && c.importance === 'nice').map((c) => String(c.value))),
     avoid: new Set([...values('avoid'), ...a.notesAvoided]),
     seasons: a.seasons.length ? a.seasons : [...new Set(values('season'))],
@@ -475,12 +487,12 @@ export async function mockRecommend(req: RecommendRequest): Promise<RecommendRes
     const breakdown = {
       description: Math.round(description * 100) / 100,
       // A "nice to have" family (Refine toggle middle) gives at most 0.75 instead of 1.
-      family: !wantedFamilies.size ? 0.5 : (wantedFamilies.has(x.family) ? 1 : x.family2 && wantedFamilies.has(x.family2) ? 0.6 : 0)
+      family: !wantedFamilies.size ? null : (wantedFamilies.has(x.family) ? 1 : x.family2 && wantedFamilies.has(x.family2) ? 0.6 : 0)
         * (p.niceFamilies.has(x.family) ? 0.75 : 1),
-      emotion: !a.emotions.length ? 0.5
+      emotion: !a.emotions.length ? null
         : a.emotions.filter((e) => (EMOTION_ACCORDS[e] ?? []).some((acc) => x.accords.includes(acc))).length / a.emotions.length,
-      occasion: !p.occasion ? 0.5 : x.occasion.includes(p.occasion) ? 1 : 0,
-      season: !p.seasons.length ? 0.5 : p.seasons.filter((s) => x.seasons.includes(s)).length / p.seasons.length,
+      occasion: !p.occasion ? null : x.occasion.includes(p.occasion) ? 1 : 0,
+      season: !p.seasons.length ? null : p.seasons.filter((s) => x.seasons.includes(s)).length / p.seasons.length,
       // "Strength & wear": fuzzy level fit (1 inside the range, 0.5 next to it), intensity and the
       // longevity ESTIMATE averaged when both are asked.
       intensity: (() => {
@@ -488,12 +500,13 @@ export async function mockRecommend(req: RecommendRequest): Promise<RecommendRes
           p.intensity ? levelFit(INTENSITY.levels.indexOf(x.intensity), p.intensity) : null,
           p.longevity ? levelFit(LONGEVITY.levels.indexOf(x.longevity), p.longevity) : null,
         ].filter((f): f is number => f != null)
-        return fits.length ? fits.reduce((a, b) => a + b, 0) / fits.length : 0.5
+        return fits.length ? fits.reduce((a, b) => a + b, 0) / fits.length : null
       })(),
     }
-    // Weighted sum. The real weights must be justified in the report.
-    let score = 0.4 * breakdown.description + 0.15 * breakdown.family + 0.15 * breakdown.emotion +
-      0.1 * breakdown.occasion + 0.1 * breakdown.season + 0.1 * breakdown.intensity
+    // Weighted mean over the categories the user asked about (null = not asked, left out),
+    // with the real engine's weights (engine/perfume_engine.py, WEIGHTS).
+    const asked = (Object.keys(WEIGHTS) as (keyof typeof WEIGHTS)[]).filter((k) => breakdown[k] != null)
+    let score = asked.reduce((s, k) => s + WEIGHTS[k] * (breakdown[k] ?? 0), 0) / asked.reduce((s, k) => s + WEIGHTS[k], 0)
     if (p.gender && p.gender !== 'unisex' && x.gender !== 'unisex' && x.gender !== p.gender) score *= 0.7
     if (softAvoid && rejected(x)) score *= 0.5
     const mu = fit(x)

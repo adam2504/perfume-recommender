@@ -60,8 +60,12 @@ def test_recommend_shape_and_order():
     assert scores == sorted(scores, reverse=True)
     for x in r["results"]:
         assert REC_KEYS <= set(x) and set(x["breakdown"]) == BREAKDOWN
-        assert all(0 <= v <= 1 for v in x["breakdown"].values()) and 0 <= x["score"] <= 1
+        assert all(v is None or 0 <= v <= 1 for v in x["breakdown"].values()) and 0 <= x["score"] <= 1
         assert re.fullmatch(r"\d+", x["id"])
+    # Asked: description, family (citrus), season (summer). Not asked: emotion, occasion, intensity.
+    b = r["results"][0]["breakdown"]
+    assert b["season"] is not None and b["family"] is not None
+    assert b["emotion"] is None and b["occasion"] is None and b["intensity"] is None
 
 
 def test_strict_budget_and_avoid_are_filters():

@@ -233,3 +233,11 @@ with its best guess (see `docs/feedforward-study.md`).
   a nice-to-have family scales the family score by 0.75. The 0.6 must-have penalty is gone.
 - Chip ids are stable: `<kind>:<value>` (plus `:2`, `:3` for repeats), not the text position, so
   a rewrite of the sentence around a word keeps its card open.
+
+### v4.7: "not asked" categories, and the 11 families
+- `breakdown` values are `number | null`. `null` means the user did not ask about that category:
+  it is left out of the score (weighted mean over the asked categories only), so the app shows
+  "not asked" instead of a bar. Before, the engine sent 0.5, which read as "half a match".
+- `familyPrefs` keys are the engine's 11 families (`Citrus`, `Fresh & Aquatic`, `Aromatic & Green`,
+  `Floral`, `Fruity`, `Sweet & Gourmand`, `Spicy`, `Amber & Resins`, `Woods & Mosses`,
+  `Musky & Powdery`, `Leather & Smoky`). The engine still accepts the 9 old names.

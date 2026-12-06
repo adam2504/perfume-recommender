@@ -2,16 +2,19 @@
 // The UI options, the mock engine and the real engine all use EXACTLY these values.
 // Friendly labels, examples and note groups come from Valentine's questionnaire (app/questionnaire.py).
 
-/** The 9 olfactive families of the dataset, with plain-language label and example smells. */
+/** The 11 scent families of the processed dataset (data/processed/perfumes.csv, family_* columns),
+ *  exactly as the engine names them, with a plain-language label and example smells. */
 export const FAMILY_INFO: Record<string, { label: string; examples: string }> = {
-  'Citrus & Fresh': { label: 'Fresh & citrusy', examples: 'lemon, orange, grapefruit, freshly cut grass' },
-  Aquatic: { label: 'Sea & clean water', examples: 'sea breeze, salty skin, fresh laundry' },
-  Floral: { label: 'Flowers', examples: 'rose, jasmine, a bouquet of white flowers' },
-  Fruity: { label: 'Fruity', examples: 'peach, pear, berries, tropical fruits' },
-  Gourmand: { label: 'Sweet & edible', examples: 'vanilla, caramel, chocolate, pastries' },
-  'Amber & Spicy': { label: 'Warm & spicy', examples: 'cinnamon, cardamom, warm amber' },
-  Woody: { label: 'Woody', examples: 'cedar, sandalwood, a forest after the rain' },
-  Aromatic: { label: 'Herbs & lavender', examples: 'lavender, sage, rosemary, classic barbershop' },
+  Citrus: { label: 'Citrusy', examples: 'lemon, orange, grapefruit, bergamot' },
+  'Fresh & Aquatic': { label: 'Fresh & sea', examples: 'sea breeze, salty skin, ozonic, mineral' },
+  'Aromatic & Green': { label: 'Herbs & green', examples: 'lavender, sage, freshly cut grass, classic barbershop' },
+  Floral: { label: 'Flowers', examples: 'rose, jasmine, iris, a bouquet of white flowers' },
+  Fruity: { label: 'Fruity', examples: 'peach, pear, cherry, tropical fruits' },
+  'Sweet & Gourmand': { label: 'Sweet & edible', examples: 'vanilla, caramel, chocolate, coffee, honey' },
+  Spicy: { label: 'Spicy', examples: 'cinnamon, cardamom, pepper, anise' },
+  'Amber & Resins': { label: 'Warm & ambery', examples: 'amber, balsamic resins, beeswax' },
+  'Woods & Mosses': { label: 'Woody', examples: 'cedar, sandalwood, oud, patchouli, moss' },
+  'Musky & Powdery': { label: 'Musky & powdery', examples: 'clean musk, powder, soap, aldehydes' },
   'Leather & Smoky': { label: 'Leather & smoke', examples: 'leather jacket, tobacco, campfire, incense' },
 }
 export const FAMILIES = Object.keys(FAMILY_INFO)
