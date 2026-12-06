@@ -9,7 +9,7 @@
 // - On failure, retry after 3 s and then 10 s, and say so (`failed`), so the search
 //   does not wait forever for readings that will never come.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { interpret } from '@/api/client'
 import type { Answers, InterpretResponse } from '@/types'
 
@@ -22,7 +22,16 @@ export function useInterpret(answers: Answers, removed: string[], offline: boole
   // `key` = the input this data was computed for, so callers know if it is up to date.
   const [data, setData] = useState<InterpretResponse & { key: string | null }>({ ...EMPTY, key: null })
   const [pending, setPending] = useState(false)
-  const [slow, setSlow] = useState(false)
+  const [slow, setSlowState] = useState(false)
+  // Only call setState when the value really changes. This effect runs on every keystroke, and
+  // a setState there each time (even to the same value) chained re-renders during fast typing
+  // until React stopped with "Maximum update depth exceeded" (and dropped a typed letter).
+  const slowRef = useRef(false)
+  const setSlow = (v: boolean) => {
+    if (slowRef.current === v) return
+    slowRef.current = v
+    setSlowState(v)
+  }
   const [failedKey, setFailedKey] = useState<string | null>(null)
 
   // Re-run when the text, the answers, the removed readings or the engine change.
