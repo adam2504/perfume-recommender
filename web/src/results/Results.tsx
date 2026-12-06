@@ -209,9 +209,10 @@ function GrowingBar({ value, delay, label, tone }: { value: number; delay: numbe
 
 function Bars({ r, keys, delay, tone }: { r: Recommendation; keys: (keyof ScoreBreakdown)[]; delay: number; tone: 'brand' | 'muted' }) {
   return (
-    // Per-category affinity. This is what shows HOW the score is obtained.
+    // Per-category coverage score (the brief's "score de couverture"): how well the perfume covers
+    // each asked category, from 0 to 1. This is what shows HOW the score is obtained.
     // null = not asked: left out of the score, so no bar (a 0.5 bar would read as "half a match").
-    <dl className="flex flex-col gap-1.5">
+    <dl className="flex flex-col gap-1.5" aria-label="Coverage score per category">
       {keys.map((k) => {
         const v = r.breakdown[k]
         return (
@@ -263,7 +264,11 @@ function HeroCard({ r, delay }: { r: Recommendation; delay: number }) {
             </ul>
           )}
           <p>{r.explanation}</p>
-          <Bars r={r} keys={KEYS} delay={delay} tone="brand" />
+          <Evidence r={r} />
+          <div className="flex flex-col gap-1.5">
+            <p className="text-xs font-medium text-muted-foreground">Coverage score per category</p>
+            <Bars r={r} keys={KEYS} delay={delay} tone="brand" />
+          </div>
         </CardContent>
       </Card>
       {/* "This is the answer" moment: one soft accent ring that grows and fades. */}
@@ -302,9 +307,29 @@ function SmallCard({ r, rank, delay }: { r: Recommendation; rank: number; delay:
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <p className="line-clamp-2 text-sm text-muted-foreground">{r.explanation}</p>
+        <Evidence r={r} compact />
         <Bars r={r} keys={['description', ...strongest]} delay={delay} tone="muted" />
       </CardContent>
     </Card>
+  )
+}
+
+/**
+ * Semantic evidence (brief requirement 6, contract v4.9): the sentence of the perfume's description
+ * that is closest to the user's text, with its raw cosine similarity. It shows WHY the description
+ * score is high, in the perfume's own words.
+ */
+function Evidence({ r, compact }: { r: Recommendation; compact?: boolean }) {
+  if (!r.evidence) return null
+  const { sentence, cosine } = r.evidence
+  const quote = sentence.replace(/^[“"\s]+|[”"\s]+$/g, '')
+  return (
+    <figure className={cn('border-l-2 border-brand/40 pl-3', compact ? 'text-xs' : 'text-sm')}>
+      <figcaption className="mb-0.5 text-xs text-muted-foreground">
+        Closest sentence of its description · cosine <span className="tabular-nums">{cosine.toFixed(2)}</span>
+      </figcaption>
+      <blockquote className={cn('text-foreground/90 italic', compact && 'line-clamp-2')}>“{quote}”</blockquote>
+    </figure>
   )
 }
 
@@ -325,10 +350,11 @@ function RadarCard({ results }: { results: Recommendation[] }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Score by category</CardTitle>
+        <CardTitle>Coverage score by category</CardTitle>
         <CardDescription>
-          Description = cosine similarity between your text and each perfume description (semantic).
-          The other axes compare your answers with the perfume attributes.
+          How well each perfume covers each category you asked for, from 0 to 1. Description = cosine
+          similarity between your text and the perfume's description (semantic), rescaled over the 255
+          perfumes. The other axes compare your answers with the perfume's attributes.
           {notAsked.length > 0 && ` Not asked, so left out: ${notAsked.join(', ')}.`}
         </CardDescription>
       </CardHeader>

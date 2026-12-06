@@ -218,6 +218,11 @@ export interface Recommendation {
   matched: string[]
   /** Template-based explanation built from the scores (no LLM required). */
   explanation: string
+  /**
+   * Semantic evidence (contract v4.9): the sentence of the perfume's description closest to the
+   * user's text, and its raw cosine similarity. null or absent (offline mock) when not available.
+   */
+  evidence?: { sentence: string; cosine: number } | null
 }
 
 export interface RecommendResponse {

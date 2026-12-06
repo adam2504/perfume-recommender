@@ -4,18 +4,28 @@ Two public functions, wrapped later by the API:
     interpret(text, answers, removed)  -> what the engine understood (chips) and still needs (blanks)
     recommend(answers, chips)          -> the top 3 perfumes, with a score breakdown and an explanation
 
-How a request is scored (see engine/notebooks/02 to 04 for the experiments behind each choice):
+How a request is scored (see engine/notebooks/02 to 04 for the experiments behind each choice,
+and docs/method.md for why SBERT and cosine similarity):
 1. Understand: rules for numbers and fixed phrases (budget, gender, negation, strength words),
    exact names for accords and notes, and the SBERT model for what is not written literally
    (close words such as "lemony" -> citrus, and the season of an indirect sentence).
-2. Filter: strict budget, and accords or notes the user does not want.
+   The free-text answers of the questionnaire are read too: the feeling ("I want to feel sure of
+   myself" -> confident), the things to avoid ("too sweet, vanilla"), and a perfume the user loves.
+2. Filter: strict budget, accords or notes the user does not want, and the reference perfume itself.
 3. Score each perfume from 0 to 1 per signal: description (version B: best sentence of the
-   description), scent (accords, notes, families), season, occasion, intensity, emotion.
+   description), scent (accords, notes, families, closeness to the reference perfume), season,
+   occasion, intensity, emotion.
 4. Combine: weighted mean over the signals the request actually asks for.
-5. Explain: a sentence built from the scores (no LLM).
+5. Explain: a sentence built from the scores (no LLM), and the description sentence that matched.
+
+Glossary
+- Embedding: a list of 384 numbers that SBERT gives a text. Texts with close meanings get close lists.
+- Cosine similarity: how much two embeddings point the same way, from -1 to 1 (1 = same meaning).
+  The embeddings are normalised (length 1), so the cosine is just their dot product (`@`).
 """
 from __future__ import annotations
 
+import difflib
 import hashlib
 import re
 from functools import lru_cache
@@ -38,6 +48,7 @@ SEASON_THRESHOLD = 0.25   # notebook 03: below this, no season is guessed
 WORD_THRESHOLD = 0.65     # a word close enough to an accord name counts as that accord ("lemony" -> citrus)
 AVOID_STRENGTH = 0.6      # an avoided accord removes perfumes where it is at least this strong
 GENDER_PENALTY = 0.7      # a perfume made for the other gender is kept, but ranked lower
+EMOTION_THRESHOLD = 0.33  # the feeling text must be at least this close to an emotion sentence (see EMOTION_PROTOTYPES)
 NICE_WEIGHT = 0.5         # "ideally vanilla": a nice-to-have accord or note counts half
 NICE_FAMILY = 0.75        # a nice-to-have family scales its score by 0.75
 FAMILY_CREDIT = 0.6       # "woody" also gives some credit to the other accords of its family
@@ -187,6 +198,16 @@ EMOTION_ACCORDS = {
     "seductive": ["amber", "vanilla", "sweet", "animalic"], "energetic": ["citrus", "fresh spicy", "fresh", "green"],
     "cozy": ["vanilla", "warm spicy", "caramel", "sweet"], "mysterious": ["smoky", "oud", "animalic", "patchouli"],
 }
+# One sentence per emotion, embedded once. The user's feeling text ("I want to feel sure of myself")
+# is compared with these sentences rather than with the bare words: a sentence carries more meaning
+# than one word, and gave the right emotion on 8 of 8 test phrases against 3 of 8 for the bare words
+# (engine/notebooks/05_classic_embeddings.ipynb, section 5).
+EMOTION_PROTOTYPES = {
+    "confident": "I feel confident, bold and sure of myself", "elegant": "I feel elegant, refined and classy",
+    "calm": "I feel calm, relaxed and peaceful", "joyful": "I feel joyful, happy and cheerful",
+    "seductive": "I feel seductive, sensual and attractive", "energetic": "I feel energetic, lively and awake",
+    "cozy": "I feel cozy, warm and comforted at home", "mysterious": "I feel mysterious, dark and intriguing",
+}
 BUDGET_OPTIONS = [80, 150, 200, 300]
 FIELD_BLANKS = {
     "budgetMax": {"key": "budgetMax", "label": "Budget", "question": "Budget, roughly… ($ per 100 ml)",
@@ -226,17 +247,26 @@ class Engine:
         self.notes = sorted({n for s in self.df.notes for n in s}, key=len, reverse=True)
         self.intensity_level = self.df["intensity"].map(INTENSITY_LEVELS.index).to_numpy()
 
+        # Accord profile of each perfume: one row of 64 strengths, scaled to length 1, so the cosine
+        # similarity of two perfumes is the dot product of their rows (used for "a perfume I love").
+        A = self.df[[f"accord_{a}" for a in self.accords]].to_numpy(dtype=float)
+        self.accord_profile = A / np.maximum(np.linalg.norm(A, axis=1, keepdims=True), 1e-9)
+
+        # Embeddings computed once, then read from engine/cache/.
         self.model = SentenceTransformer(model_name)
         sentences, owner = [], []
         for i, text in enumerate(self.df["description"]):
             for s in _split_sentences(text):
                 sentences.append(s)
                 owner.append(i)
-        self.owner = np.array(owner)
+        self.sentences = sentences                                         # kept to quote the matching one
+        self.owner = np.array(owner)                                       # owner[k] = perfume of sentence k
         self.E_sent = self._cached(sentences, "sentences")              # (number of sentences, 384)
         self.E_accord = self._cached(self.accords, "accords")             # (64, 384)
         self.season_words = list(SEASON_WORDS)                            # autumn is a 5th word that means fall
         self.E_season = self._cached(self.season_words, "seasons")        # (5, 384)
+        self.emotions = list(EMOTION_PROTOTYPES)
+        self.E_emotion = self._cached(list(EMOTION_PROTOTYPES.values()), "emotions")   # (8, 384)
 
     def _cached(self, texts: list[str], name: str) -> np.ndarray:
         """Embeddings saved in engine/cache/, so a restart does not recompute them."""
@@ -251,34 +281,81 @@ class Engine:
 
     @lru_cache(maxsize=512)
     def encode(self, text: str) -> np.ndarray:
+        """Embedding of the user's text (384 numbers, length 1). Kept for the last 512 texts, since the
+        app sends the same sentence again on each change of the questionnaire."""
         return self.model.encode([text], normalize_embeddings=True)[0]
 
     # ---------- scores per perfume, each from 0 to 1 ----------
 
+    def description_match(self, text: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Version B, with its evidence. For each perfume: the rescaled score, the raw cosine of its
+        best description sentence, and the index of that sentence (to quote it on the card)."""
+        sims = self.E_sent @ self.encode(text)        # cosine with every description sentence, (1775,)
+        best = np.full(self.n, -1.0)
+        np.maximum.at(best, self.owner, sims)          # best[i] = max cosine among perfume i's sentences
+        # Index of the sentence that gave best[i]: sort by (perfume, cosine) and keep each perfume's last.
+        order = np.lexsort((sims, self.owner))
+        last = np.r_[self.owner[order][1:] != self.owner[order][:-1], True]
+        best_idx = np.empty(self.n, dtype=int)
+        best_idx[self.owner[order][last]] = order[last]
+        # Rescaled to 0..1 over the 255 perfumes: raw cosines sit in a narrow band (about 0.1 to 0.7),
+        # which would make this signal count less than the others in the weighted mean.
+        return (best - best.min()) / (best.max() - best.min()), best, best_idx
+
     def description_score(self, text: str) -> np.ndarray:
         """Version B: the best similarity among each perfume's description sentences, rescaled."""
-        sims = self.E_sent @ self.encode(text)
-        best = np.full(self.n, -1.0)
-        np.maximum.at(best, self.owner, sims)
-        return (best - best.min()) / (best.max() - best.min())
+        return self.description_match(text)[0]
 
     def accord_score(self, accord: str) -> np.ndarray:
+        """Strength of the accord in each perfume (0 to 1), with partial credit (0.6) from its family:
+        asking for "cedar-like woody" also rewards a woody perfume whose main accord is another wood."""
         own = self.df[f"accord_{accord}"].to_numpy()
         family = self.df[f"family_{self.family_of[accord]}"].to_numpy()
         return np.maximum(own, FAMILY_CREDIT * family)
 
     def note_score(self, note: str) -> np.ndarray:
+        """1 if the note is in the perfume's pyramid (top, heart or base), else 0. Notes have no strength."""
         return self.df["notes"].map(lambda s: note in s).to_numpy(dtype=float)
 
     def guess_season(self, text: str) -> tuple[str | None, float]:
+        """The season word closest to the whole sentence, if its cosine reaches SEASON_THRESHOLD
+        (notebook 03, and notebook 05 for the GloVe comparison)."""
         sims = self.E_season @ self.encode(text)
         i = int(sims.argmax())
         return (SEASON_WORDS[self.season_words[i]] if sims[i] >= SEASON_THRESHOLD else None), float(sims[i])
 
     def similar_accord(self, word: str) -> tuple[str | None, float]:
+        """The accord name closest to one word ("lemony" -> citrus), if its cosine reaches WORD_THRESHOLD."""
         sims = self.E_accord @ self.encode(word)
         i = int(sims.argmax())
         return (self.accords[i] if sims[i] >= WORD_THRESHOLD else None), float(sims[i])
+
+    def closest_emotion(self, text: str) -> tuple[str | None, float]:
+        """The emotion whose sentence is closest to the user's feeling text, if close enough."""
+        sims = self.E_emotion @ self.encode(text)
+        i = int(sims.argmax())
+        return (self.emotions[i] if sims[i] >= EMOTION_THRESHOLD else None), float(sims[i])
+
+    def find_perfume(self, name: str) -> int | None:
+        """Row of a perfume named by the user ("Sauvage", "dior sauvage"), or None if not in the dataset.
+        Exact name first, then the name inside "brand name", then a close spelling (difflib, 0.85)."""
+        q = re.sub(r"\s+", " ", name.lower()).strip()
+        if len(q) < 3:
+            return None
+        names = self.df["name"].str.lower()
+        full = (self.df["brand"].str.lower() + " " + names)
+        for hits in (names == q, full == q, full.str.contains(re.escape(q), regex=True)):
+            if hits.any():
+                return int(np.flatnonzero(hits.to_numpy())[0])
+        close = difflib.get_close_matches(q, list(names) + list(full), n=1, cutoff=0.85)
+        if not close:
+            return None
+        hits = (names == close[0]) | (full == close[0])
+        return int(np.flatnonzero(hits.to_numpy())[0])
+
+    def reference_score(self, i: int) -> np.ndarray:
+        """Cosine similarity between perfume i's accord profile and every perfume's (0 to 1)."""
+        return np.clip(self.accord_profile @ self.accord_profile[i], 0, 1)
 
 
 _engine: Engine | None = None
@@ -302,6 +379,8 @@ def _overlaps(span, taken):
 
 
 def find_budget(text: str) -> dict | None:
+    """A price in the text and how strict it is: "under $100" strict, "around 150" around,
+    "roughly 150, can stretch" the loosest level, "no budget limit" no limit."""
     m = BUDGET_RE.search(text)
     if not m:
         return None
@@ -311,6 +390,7 @@ def find_budget(text: str) -> dict | None:
 
 
 def find_intensity(text: str) -> tuple[list[int], list[int]] | None:
+    """A strength word or range ("subtle", "light to moderate", "any strength") as levels 0 to 2."""
     words = "|".join(sorted(INTENSITY_WORDS, key=len, reverse=True))
     m = re.search(rf"(?<![\w-])(?:any strength|({words})(?:\s+(?:to|or)\s+({words}))?)(?![\w-])", text, re.I)
     if not m:
@@ -321,6 +401,8 @@ def find_intensity(text: str) -> tuple[list[int], list[int]] | None:
 
 
 def budget_membership(price: float, budget: float, tolerance: float) -> float:
+    """How well a price fits the budget, from 1 (under it) down to 0 at budget * (1 + tolerance),
+    in a straight line. Strict budget: 1 or 0. Same rule as web/src/lib/fuzzy.ts."""
     if price <= budget:
         return 1.0
     if tolerance <= 0:
@@ -330,11 +412,13 @@ def budget_membership(price: float, budget: float, tolerance: float) -> float:
 
 
 def level_fit(level: np.ndarray, lo: int, hi: int) -> np.ndarray:
+    """1 if a perfume's strength level is in the asked range, 0.5 if one level away, 0 otherwise."""
     d = np.where(level < lo, lo - level, np.where(level > hi, level - hi, 0))
     return np.select([d == 0, d == 1], [1.0, 0.5], 0.0)
 
 
 def likert_level(n: int) -> int:
+    """Questionnaire strength 1-5 to a level: 1-2 light, 3 moderate, 4-5 strong."""
     return 0 if n <= 2 else 1 if n == 3 else 2
 
 
@@ -344,9 +428,49 @@ def _empty_answers() -> dict:
             "hasReference": None, "referencePerfume": "", "avoid": "", "clarifications": {}}
 
 
+@lru_cache(maxsize=1)
+def _lexicon() -> list[tuple[str, str, str]]:
+    """Everything that can be named, as (phrase, kind, target), longest phrase first so "white floral"
+    wins over "floral": accord names, everyday words for them, note names, family words."""
+    eng = get_engine()
+    return sorted([(a, "accord", a) for a in eng.accords] + [(w, "accord", a) for w, a in ALIASES.items()]
+                  + [(n, "note", n) for n in eng.notes if len(n) >= 3 and n not in eng.accords and n not in ALIASES]
+                  + [(w, "family", f) for w, f in FAMILY_WORDS.items()], key=lambda e: len(e[0]), reverse=True)
+
+
+def read_avoid_text(text: str) -> set[str]:
+    """The questionnaire's "Anything you want to avoid?" answer ("too sweet, vanilla", "nothing
+    smoky") -> the accords and notes to avoid. No negation is needed: every scent named here is
+    unwanted. Same two steps as the description: names from the lexicon, then SBERT for other words."""
+    if not text or not text.strip():
+        return set()
+    eng = get_engine()
+    found, taken = set(), []
+    for phrase, kind, target in _lexicon():
+        for m in _phrase_re(phrase).finditer(text):
+            span = [m.start(), m.end()]
+            if kind != "family" and not _overlaps(span, taken):
+                taken.append(span)
+                found.add(target)
+    for m in re.finditer(r"[A-Za-z][A-Za-z-]{3,}", text):
+        if m.group(0).lower() in STOP or _overlaps([m.start(), m.end()], taken):
+            continue
+        accord, _ = eng.similar_accord(m.group(0).lower())   # "sugary" is an alias, "candied" is found here
+        if accord:
+            found.add(accord)
+    return found
+
+
 # ---------- POST /interpret ----------
 
 def interpret(text: str, answers: dict | None = None, removed: list[str] | None = None) -> dict:
+    """Read the user's sentence into chips: one chip per thing understood, tied to the words (span).
+
+    Steps, in this order because a word can only be used once (`taken` holds the used spans):
+    1 budget, 2 negations, 3 written scent words, 4 scent words found by meaning (SBERT),
+    5 rules for season, occasion, gift, gender and strength, 6 a season guessed from the whole sentence.
+    Then the chips the user removed are dropped, and the open questions (blanks) are listed.
+    """
     eng = get_engine()
     answers = {**_empty_answers(), **(answers or {})}
     removed = removed or []
@@ -362,10 +486,7 @@ def interpret(text: str, answers: dict | None = None, removed: list[str] | None 
                       "label": "No limit" if v is None else f"{BUDGET_PHRASE[b['level']]} ${v} / 100 ml ({b['level']})",
                       "value": "none" if v is None else v, "score": None, "source": "rule", "span": b["span"], "word": word(b["span"])})
 
-    # Everything that can be named: accords, aliases, notes, family words (longest first).
-    lexicon = sorted([(a, "accord", a) for a in eng.accords] + [(w, "accord", a) for w, a in ALIASES.items()]
-                     + [(n, "note", n) for n in eng.notes if len(n) >= 3 and n not in eng.accords and n not in ALIASES]
-                     + [(w, "family", f) for w, f in FAMILY_WORDS.items()], key=lambda e: len(e[0]), reverse=True)
+    lexicon = _lexicon()
 
     # 2. Negations: "not too sweet", "no oud", "without vanilla" -> avoid.
     for m in NEGATION.finditer(text):
@@ -458,6 +579,8 @@ def interpret(text: str, answers: dict | None = None, removed: list[str] | None 
     chips.sort(key=lambda c: c["span"][0] if c["span"] else 10**6)
     kept = [c for c in chips if c["id"] not in removed]
 
+    # Open questions: what the search would gain from knowing (budget, occasion, season), asked only
+    # once the sentence is long enough to be a real description.
     blanks = []
     if len(text.strip()) >= 12:
         has = lambda t: any(c["type"] == t for c in kept)
@@ -475,6 +598,11 @@ def interpret(text: str, answers: dict | None = None, removed: list[str] | None 
 # ---------- What the search asks for, merged from the text and the questionnaire ----------
 
 def profile(kept: list[dict], a: dict) -> dict:
+    """What the search asks for: the chips kept from the sentence merged with the questionnaire.
+
+    When both give a value, the questionnaire wins (the user chose it on purpose). Used by the
+    scoring (score_all) and by the one-line summary (build_reading).
+    """
     eng = get_engine()
     values = lambda t: [c["value"] for c in kept if c["type"] == t]
     accords = {c["value"]: c.get("importance", "must") for c in kept if c["type"] == "accord" and not c.get("family")}
@@ -491,6 +619,8 @@ def profile(kept: list[dict], a: dict) -> dict:
         notes.setdefault(n, "must")
     audience = values("audience")
     budget_chip = next((c for c in kept if c["type"] == "budget"), None)
+    # Strength as a range of levels (0 light, 1 moderate, 2 strong): the questionnaire's 1-5 scale
+    # gives one level, the sentence can give a range ("light to moderate").
     intensity = None
     if a.get("intensity"):
         lv = likert_level(a["intensity"])
@@ -501,21 +631,37 @@ def profile(kept: list[dict], a: dict) -> dict:
     budget = a.get("budgetMax")
     if budget is None and budget_chip and isinstance(budget_chip["value"], (int, float)):
         budget = budget_chip["value"]
+
+    # Free-text answers of the questionnaire (requirement 1 of the brief: free text is analysed too).
+    # Feeling in the user's words -> the closest emotion, added to the ticked ones.
+    emotions = list(a.get("emotions") or [])
+    felt = None
+    if (a.get("emotionText") or "").strip():
+        felt, _ = eng.closest_emotion(a["emotionText"])
+        if felt and felt not in emotions:
+            emotions.append(felt)
+    # A perfume the user loves: used only if it is in our 255 (otherwise nothing to compare with).
+    reference = None
+    if a.get("hasReference") is not False and (a.get("referencePerfume") or "").strip():
+        reference = eng.find_perfume(a["referencePerfume"])
     return {
         "accords": accords, "notes": notes, "families": families,
-        "avoid": set(values("avoid")) | set(a.get("notesAvoided") or []),
+        "avoid": set(values("avoid")) | set(a.get("notesAvoided") or []) | read_avoid_text(a.get("avoid") or ""),
         "seasons": list(a.get("seasons") or []) or list(dict.fromkeys(values("season"))),
         "occasion": a.get("occasion") or (values("occasion") or [None])[0],
         "gender": a.get("gender") or next((v for v in audience if v != "gift"), None),
         "gift": "gift" in audience,
         "intensity": intensity,
-        "emotions": list(a.get("emotions") or []),
+        "emotions": emotions,
+        "felt": felt,
+        "reference": reference,
         "budget": budget,
         "tolerance": 0.0 if a.get("budgetMax") is not None else (budget_chip or {}).get("tolerance", 0.0),
     }
 
 
 def build_reading(kept: list[dict], a: dict) -> str:
+    """The profile in one line ("a fresh, citrus scent for summer, under $100, no oud"), shown to the user."""
     p = profile(kept, a)
     adj = list(dict.fromkeys(
         ([("any strength" if p["intensity"] == (0, 2) else INTENSITY_LEVELS[p["intensity"][0]])] if p["intensity"] else [])
@@ -530,7 +676,11 @@ def build_reading(kept: list[dict], a: dict) -> str:
         parts.append(OCCASION_PHRASE.get(p["occasion"], f"for {p['occasion']}"))
     if p["budget"] is not None:
         parts.append(f"{'flexibly around' if p['tolerance'] >= 0.5 else 'around' if p['tolerance'] > 0 else 'under'} ${p['budget']:g}")
-    parts += [f"no {x}" for x in p["avoid"]]
+    if p["emotions"]:
+        parts.append(f"feeling {' and '.join(p['emotions'])}")
+    if p["reference"] is not None:
+        parts.append(f"like {get_engine().df.loc[p['reference'], 'name']}")
+    parts += [f"no {x}" for x in sorted(p["avoid"])]
     return ", ".join(parts)
 
 
@@ -552,9 +702,17 @@ def score_all(answers: dict, kept: list[dict]) -> tuple[pd.DataFrame, dict]:
     df = eng.df
     signals: dict[str, np.ndarray] = {}
 
+    # Signal 1, description: the sentence (without "not too sweet" and the price words) against every
+    # description sentence. The best sentence of each perfume is kept as evidence for its card.
     text = _text_without(a["description"], [c["span"] for c in kept if c["type"] in ("avoid", "budget") and c["span"]])
+    evidence_cos = np.full(eng.n, np.nan)
+    evidence_idx = np.full(eng.n, -1)
     if len(text.split()) >= 2:
-        signals["description"] = eng.description_score(text)
+        signals["description"], evidence_cos, evidence_idx = eng.description_match(text)
+
+    # Signal 2, scent ("family" in the breakdown): one part per accord, note or family asked for,
+    # averaged. "Ideally vanilla" counts half. A perfume the user loves adds one part: how close
+    # each perfume's accord profile is to it (cosine similarity of the two rows of 64 strengths).
 
     parts, weights = [], []
     for accord, imp in p["accords"].items():
@@ -567,27 +725,46 @@ def score_all(answers: dict, kept: list[dict]) -> tuple[pd.DataFrame, dict]:
     for family, imp in p["families"].items():
         parts.append(df[f"family_{family}"].to_numpy() * (NICE_FAMILY if imp == "nice" else 1.0))
         weights.append(1.0)
+    if p["reference"] is not None:
+        parts.append(eng.reference_score(p["reference"]))
+        weights.append(1.0)
     if parts:
         signals["family"] = np.average(np.vstack(parts), axis=0, weights=weights)
 
+    # Signal 3, season: Fragrantica users vote for the seasons a perfume suits. votes_summer is the
+    # share of those votes, from 0 to 1. Several seasons asked: their mean.
     if p["seasons"]:
         signals["season"] = df[[f"votes_{s}" for s in p["seasons"]]].mean(axis=1).to_numpy()
+    # Signal 4, occasion: the dataset has no occasion column, only day and night votes. So an occasion
+    # is scored with the votes that fit it: office and every day -> day votes, evening -> night votes,
+    # cozy winter -> the mean of winter and night votes. A rule we chose, written here so it can be argued.
     occasion_votes = {"office": ["votes_day"], "casual": ["votes_day"], "evening": ["votes_night"],
                       "cozy winter": ["votes_winter", "votes_night"]}
     if p["occasion"] in occasion_votes:
         signals["occasion"] = df[occasion_votes[p["occasion"]]].mean(axis=1).to_numpy()
+    # Signal 5, strength: 1 if the perfume's level (light, moderate, strong) is in the asked range,
+    # 0.5 if one level away, 0 otherwise.
     if p["intensity"]:
         signals["intensity"] = level_fit(eng.intensity_level, *p["intensity"])
+    # Signal 6, emotion: each emotion has 4 typical accords (EMOTION_ACCORDS). A perfume scores the
+    # strength of its strongest one. Several emotions: their mean.
     if p["emotions"]:
         per = [df[[f"accord_{x}" for x in EMOTION_ACCORDS.get(e, []) if x in eng.accords]].max(axis=1).to_numpy()
                for e in p["emotions"] if e in EMOTION_ACCORDS]
         if per:
             signals["emotion"] = np.mean(per, axis=0)
 
+    # Weighted mean over the asked signals only: sum(Wi * Si) / sum(Wi), the brief's formula.
+    # A signal nobody asked for is left out, rather than counted as a neutral 0.5.
     total = sum(WEIGHTS[k] for k in signals)
     score = sum(WEIGHTS[k] * v for k, v in signals.items()) / total if signals else np.zeros(eng.n)
 
-    # Filters and penalties.
+    # Filters and penalties:
+    # - a strict budget removes, "around $150" lowers the score smoothly above $150
+    #   (budget_fit from 1 to 0, see budget_membership),
+    # - avoided scents remove,
+    # - the other gender is kept but ranked lower,
+    # - the reference perfume is removed (the user already has it).
     price = df["price_per_100ml_usd"].fillna(df["price_tier"].map(TIER_PRICE)).to_numpy()
     budget_fit = np.ones(eng.n)
     if p["budget"] is not None:
@@ -600,6 +777,8 @@ def score_all(answers: dict, kept: list[dict]) -> tuple[pd.DataFrame, dict]:
         else:
             avoided |= eng.note_score(x).astype(bool)
         avoided |= df["name"].str.contains(rf"\b{re.escape(x)}\b", case=False, regex=True).to_numpy()   # "Amber Oud…"
+    if p["reference"] is not None:
+        keep[p["reference"]] = False
     if (keep & ~avoided).sum() >= 3:   # if avoiding leaves fewer than 3, it becomes a penalty instead
         keep &= ~avoided
     else:
@@ -610,6 +789,7 @@ def score_all(answers: dict, kept: list[dict]) -> tuple[pd.DataFrame, dict]:
         score = np.where(other, score * GENDER_PENALTY, score)
 
     table = pd.DataFrame({"score": score, "keep": keep, "budget_fit": budget_fit, "price": price,
+                          "evidence_cos": evidence_cos, "evidence_idx": evidence_idx,
                           **{f"s_{k}": v for k, v in signals.items()}})
     return table, p
 
@@ -626,12 +806,19 @@ def explain(i: int, p: dict, matched: list[str], signals: dict) -> str:
         text += f" Loved in {' and '.join(p['seasons'])}."
     if "occasion" in signals and signals["occasion"] >= 0.7:
         text += f" Worn {OCCASION_PHRASE.get(p['occasion'], 'for ' + str(p['occasion']))}."
+    if p["reference"] is not None:
+        ref = get_engine().df.loc[p["reference"], "name"]
+        close = float(get_engine().reference_score(p["reference"])[i])
+        if close >= 0.7:
+            text += f" Close to {ref} ({close:.2f} accord similarity)."
     if p["avoid"]:
-        text += f" No strong {' or '.join(p['avoid'])}."
+        text += f" No strong {' or '.join(sorted(p['avoid']))}."
     return text[0].upper() + text[1:]
 
 
 def recommend(answers: dict, chips: dict | None = None, n: int = 3) -> dict:
+    """The /recommend answer: read the text (if the app sent no chips), score every perfume,
+    keep the n best that pass the filters, and explain each one."""
     eng = get_engine()
     a = {**_empty_answers(), **answers}
     chips = chips or {}
@@ -658,7 +845,12 @@ def recommend(answers: dict, chips: dict | None = None, n: int = 3) -> dict:
             "priceTier": x["price_tier"], "budgetFit": round(float(row["budget_fit"]), 2),
             "score": round(float(row["score"]), 2), "breakdown": breakdown, "matched": matched[:5],
             "explanation": explain(i, p, matched, signals),
+            # Semantic evidence (brief requirement 6): the description sentence closest to the user's
+            # text, and its raw cosine similarity (before the rescaling used in the score).
+            "evidence": None if row["evidence_idx"] < 0 else
+                        {"sentence": eng.sentences[int(row["evidence_idx"])], "cosine": round(float(row["evidence_cos"]), 2)},
         })
+    # Same open questions as in interpret(), so the results page can still ask them.
     blanks = []
     if p["budget"] is None and not any(c["type"] == "budget" for c in kept) and "budgetMax" not in a["clarifications"]:
         blanks.append({"id": "field:budgetMax", "span": None, "word": None, **FIELD_BLANKS["budgetMax"]})

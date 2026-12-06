@@ -6,7 +6,7 @@ import pytest
 from engine import perfume_engine as pe
 
 CHIP_KEYS = {"id", "type", "label", "value", "score", "source", "span", "word"}
-REC_KEYS = {"id", "name", "brand", "family", "price", "priceTier", "budgetFit", "score", "breakdown", "matched", "explanation"}
+REC_KEYS = {"id", "name", "brand", "family", "price", "priceTier", "budgetFit", "score", "breakdown", "matched", "explanation", "evidence"}
 BREAKDOWN = {"description", "family", "emotion", "occasion", "season", "intensity"}
 
 
@@ -91,3 +91,63 @@ def test_relaxations_only_when_short_and_they_help():
         assert set(x) == {"field", "value", "label", "found"} and x["field"] == "budgetMax"
         assert x["found"] > len(r["results"])
     assert r["relaxations"][-1]["value"] is None   # "Remove the budget limit" is always last
+
+
+# ---------- R1: the free-text answers of the questionnaire are used ----------
+
+def _scores(answers):
+    table, p = pe.score_all(answers, pe.interpret(answers["description"])["chips"])
+    return table, p
+
+
+def test_emotion_text_becomes_an_emotion():
+    base = {"description": "a fresh scent for the office"}
+    _, p = _scores({**base, "emotionText": "I want to feel sure of myself in meetings"})
+    assert p["felt"] == "confident" and "confident" in p["emotions"]
+    t0, _ = _scores(base)
+    t1, _ = _scores({**base, "emotionText": "I want to feel sure of myself in meetings"})
+    assert "s_emotion" in t1.columns and "s_emotion" not in t0.columns
+    assert not (t0["score"].to_numpy() == t1["score"].to_numpy()).all()
+    # A text with no feeling in it adds nothing.
+    assert _scores({**base, "emotionText": "I like cats"})[1]["felt"] is None
+
+
+def test_avoid_text_removes_what_it_names():
+    assert pe.read_avoid_text("too sweet, and no vanilla please") >= {"sweet", "vanilla"}
+    assert pe.read_avoid_text("") == set()
+    r = pe.recommend({"description": "a fresh scent for the office", "avoid": "anything citrusy"})
+    eng = pe.get_engine()
+    assert "citrus" in r["profileSummary"]
+    for x in r["results"]:
+        assert eng.df[eng.df.id == x["id"]].iloc[0]["accord_citrus"] < pe.AVOID_STRENGTH
+
+
+def test_reference_perfume_pulls_close_ones_up_and_is_not_recommended():
+    eng = pe.get_engine()
+    assert eng.find_perfume("dior sauvage") == eng.find_perfume("Sauvage") is not None
+    assert eng.find_perfume("a perfume that does not exist anywhere") is None
+    base = {"description": "a fresh scent for the office"}
+    ref = {**base, "hasReference": True, "referencePerfume": "Boss Bottled"}
+    i = eng.find_perfume("Boss Bottled")
+    t0, _ = _scores(base)
+    t1, p = _scores(ref)
+    assert p["reference"] == i and not t1.loc[i, "keep"]
+    # The perfumes closest to the reference gain score.
+    close = eng.reference_score(i) >= 0.8
+    assert (t1["score"][close] >= t0["score"][close] - 1e-9).mean() > 0.5
+    assert "like Boss Bottled" in pe.recommend(ref)["profileSummary"]
+    # "No" to "do you have a reference?" switches it off, even if a name is still typed.
+    assert _scores({**ref, "hasReference": False})[1]["reference"] is None
+
+
+# ---------- R5: semantic evidence on each card ----------
+
+def test_evidence_is_a_sentence_of_the_perfume_description():
+    eng = pe.get_engine()
+    r = pe.recommend({"description": "a fresh citrus scent for summer"})
+    for x in r["results"]:
+        ev = x["evidence"]
+        assert ev and -1 <= ev["cosine"] <= 1
+        assert ev["sentence"] in eng.df[eng.df.id == x["id"]].iloc[0]["description"]
+    # No description signal (one word only): no evidence.
+    assert pe.recommend({"description": "woody"})["results"][0]["evidence"] is None

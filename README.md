@@ -48,9 +48,10 @@ Every push to `main` runs the tests and the web build on GitHub Actions. Render 
 ## What was measured
 
 - **Description strategy:** 3 versions, graded blind by one person on 10 test sentences (0 to 2 per perfume). Mean grades: 0.73, **0.93 (kept)** and 0.87 out of 2. Small sample: the same sentences chose the version.
-- **Season guess:** 8 of 12 indirect phrases found, 0 seasons invented, with a threshold chosen on those phrases.
+- **Season guess:** 3 of 12 indirect phrases found, 0 seasons invented on 8 neutral ones, with a threshold chosen on those phrases. A weak signal, so it only counts 0.10.
+- **SBERT against classic word embeddings (GloVe):** 7 of 10 everyday scent words matched to the right accord, against 1 of 10. Level on the season phrases (12 and 11 right answers out of 20). Why SBERT and cosine similarity: [`docs/method.md`](docs/method.md).
 - **Speed:** about 30 ms per ranking locally, about 0.5 s online on Render's free plan.
-- **Tests:** 13 automated tests on the engine and the API, run on every push.
+- **Tests:** 17 automated tests on the engine and the API, run on every push.
 
 ## Stack
 

@@ -255,3 +255,19 @@ with its best guess (see `docs/feedforward-study.md`).
     (`value: null` removes the budget from the sentence), then searches again.
   - `found` = how many perfumes pass the filters with that change. "Remove the budget limit" is last.
 - The offline mock sends `relaxations: []`.
+
+### v4.9: semantic evidence on each result, and the free-text answers are used
+- Each result has `evidence: { sentence, cosine } | null`: the sentence of the perfume's description
+  closest to the user's text, and its raw cosine similarity (before the 0-to-1 rescaling used in the
+  score). `null` when the description signal was not used (fewer than 2 words). The app quotes it on
+  the card (brief, requirement 6: show how the results are obtained).
+- The engine now reads the 4 free-text answers that it ignored before (no field changes):
+  - `emotionText` → the closest of the 8 emotions (SBERT, compared with one sentence per emotion,
+    threshold 0.33), added to `emotions`.
+  - `avoid` → every accord or note named in it is avoided ("too sweet, vanilla"), with the same
+    lexicon and SBERT matching as the description.
+  - `referencePerfume` (unless `hasReference` is `false`) → if it names one of the 255 perfumes, a
+    part of the scent signal: cosine similarity between its accord profile and each perfume's. The
+    reference itself is not recommended. A name we do not have adds nothing.
+- `profileSummary` mentions them ("feeling confident", "like Boss Bottled", "no citrus").
+- The offline mock does not send `evidence` and ignores these answers.
