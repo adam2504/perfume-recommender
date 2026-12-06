@@ -39,3 +39,10 @@ def test_interpret_finds_woody(client):
     assert response.status_code == 200
     ids = [chip["id"] for chip in response.json()["chips"]]
     assert "accord:woody" in ids
+
+
+def test_recommend_respects_removed_readings(client):
+    body = {"answers": {"description": "something woody with vanilla"}}
+    kept = client.post("/recommend", json=body).json()["profileSummary"]
+    removed = client.post("/recommend", json={**body, "chips": {"removed": ["accord:vanilla"]}}).json()["profileSummary"]
+    assert "vanilla" in kept and "vanilla" not in removed

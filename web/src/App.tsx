@@ -7,22 +7,24 @@
 
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { recommend, USE_MOCK } from '@/api/client'
+import { recommend, setOffline, USE_MOCK, wakeEngine } from '@/api/client'
 import { Composer, type Active } from '@/components/Composer'
 import { DecisionList } from '@/components/DecisionList'
 import { EngineDetails } from '@/components/EngineDetails'
+import { EngineDownBanner, OfflineTag, ReadingPausedLine, UnreadableLine, WakeLine } from '@/components/EngineStatus'
 import { FeedforwardLine } from '@/components/FeedforwardLine'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { useEngine } from '@/hooks/useEngine'
 import { useInterpret } from '@/hooks/useInterpret'
 import { NICE_BEFORE } from '@/lib/importance'
 import { INTENSITY } from '@/lib/levels'
-import { readFields, writeField, type SyncedKey, type SyncedValues } from '@/lib/textFields'
+import { readFields, writeField, type BudgetValue, type SyncedKey, type SyncedValues } from '@/lib/textFields'
 import { cn } from '@/lib/utils'
 import { EMPTY_ANSWERS } from '@/questionnaire/questions'
 import { RefinePanel } from '@/questionnaire/RefinePanel'
 import { Results } from '@/results/Results'
-import type { Answers, Blank, BlankOption, Chip, RecommendResponse } from '@/types'
+import type { Answers, Blank, BlankOption, Chip, RecommendResponse, Relaxation } from '@/types'
 
 // Transition tokens (values from transitions.dev: "panel reveal" ease and durations).
 const EASE = [0.22, 1, 0.36, 1] as const
@@ -48,8 +50,12 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  // Remote engine: wake the server now, while the user starts typing (Render's free plan sleeps).
+  const engine = useEngine()
+  useEffect(() => wakeEngine(), [])
+
   // 2. Feedforward: what the engine understood so far (debounced while typing).
-  const interp = useInterpret(answers, removed)
+  const interp = useInterpret(answers, removed, engine.offline)
   const kept = interp.chips.filter((c) => !removed.includes(c.id))
 
   const update = <K extends keyof Answers>(key: K, value: Answers[K]) =>
@@ -159,8 +165,11 @@ export default function App() {
 
   // Run a requested search once the readings match the current text (the text may have just
   // changed, e.g. a Sharpen answer appended ", as a gift", and /interpret needs a moment).
+  // If /interpret failed, don't wait for readings that may never come: the live engine re-reads
+  // the text itself, so the search can run anyway (and shows the failure banner if it fails too).
+  const canSearch = interp.ready || interp.failed
   useEffect(() => {
-    if (searchId === lastRun.current || !interp.ready) return
+    if (searchId === lastRun.current || !canSearch) return
     lastRun.current = searchId
     const ctrl = new AbortController()
     const key = requestKey
@@ -172,7 +181,7 @@ export default function App() {
       setError(null)
       try {
         const [res] = await Promise.all([
-          recommend({ answers, chips: { kept, removed } }, ctrl.signal),
+          recommend({ answers, chips: { kept: interp.ready ? kept : [], removed } }, ctrl.signal),
           new Promise((r) => setTimeout(r, minWait)),
         ])
         if (!ctrl.signal.aborted) {
@@ -187,7 +196,7 @@ export default function App() {
     }
     run()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchId, interp.ready])
+  }, [searchId, canSearch])
 
   const outdated = showResults && result != null && !loading && searchedKey !== requestKey
 
@@ -204,6 +213,23 @@ export default function App() {
     a.download = 'answers.json'
     a.click()
     URL.revokeObjectURL(a.href)
+  }
+
+  // Engine not answering: the user chooses the offline demo (never silently, its perfumes differ).
+  function switchToOfflineDemo() {
+    setOffline(true)
+    setError(null)
+    requestSearch()
+  }
+  function backToLive() {
+    setOffline(false)
+    if (showResults) requestSearch()
+  }
+
+  // Fewer than 3 results: loosen the limit the engine suggested, like a Refine change, then search again.
+  function relax(r: Relaxation) {
+    setSynced(r.field, r.value as BudgetValue | null)
+    requestSearch()
   }
 
   // "New search": start over from an empty box (questionnaire answers included).
@@ -233,6 +259,8 @@ export default function App() {
   }
 
   const hasText = answers.description.trim().length >= 12
+  // A sentence with no reading at all: say how it will still be used (information, not an error).
+  const unreadable = hasText && interp.ready && !interp.pending && interp.chips.length === 0
   const inBetween = hasText && interp.blanks.length > 0
   const headline = inBetween ? 'Almost. A couple of details would sharpen this.' : 'Describe the perfume you want.'
 
@@ -300,9 +328,10 @@ export default function App() {
       <div className="min-h-svh bg-background text-foreground">
           <header className="flex items-center justify-between px-6 py-4 text-sm">
             <button type="button" onClick={reset} className="font-semibold">Scentwise</button>
-            <span className="text-muted-foreground">
-              {result ? `Top 3 of ${result.catalogueSize} perfumes` : 'Perfume finder'}
-              {USE_MOCK && ' · mock data'}
+            <span className="flex items-center gap-3 text-muted-foreground">
+              {engine.offline && <OfflineTag onBack={USE_MOCK ? null : backToLive} />}
+              {!result ? 'Perfume finder'
+                : result.results.length >= 3 ? `Top 3 of ${result.catalogueSize} perfumes` : `${result.catalogueSize} perfumes compared`}
             </span>
           </header>
 
@@ -335,6 +364,14 @@ export default function App() {
               <AnimatePresence mode="popLayout" initial={false}>
               {!showResults && (
                 <motion.div key="line" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { delay: 0.15 } }} exit={FADE_OUT}>
+                {/* Remote engine first: waking up (any request waiting > 3 s), then live reading paused. */}
+                {engine.phase !== 'ok' ? (
+                  <WakeLine phase={engine.phase} />
+                ) : interp.failed ? (
+                  <ReadingPausedLine />
+                ) : (
+                // Waiting > 1 s for a new reading: dim the lines, they may be out of date.
+                <div className={cn('transition-opacity duration-150', interp.slow && !interp.ready && 'opacity-70')}>
                 {/* Feedforward (Design screen 8): decision lines above the box replace "Searching for...". */}
                 {interp.chips.some((c) => c.decision || c.type === 'budget') ? (
                   <DecisionList chips={interp.chips} removed={removed} onOpen={(id) => setActive({ id, pinned: true })} />
@@ -349,11 +386,14 @@ export default function App() {
                     }}
                   />
                 )}
+                </div>
+                )}
                 </motion.div>
               )}
               </AnimatePresence>
               {composer}
-              {!showResults && interp.chips.length + interp.blanks.length > 0 && (
+              {!showResults && unreadable && <UnreadableLine />}
+              {!showResults && !unreadable && interp.chips.length + interp.blanks.length > 0 && (
                 <div className="flex flex-wrap items-baseline gap-x-2 px-2 text-xs text-muted-foreground">
                   <span>Underlined words are what the engine understood. Hover one to see how it was read and its similarity score.</span>
                   <Button variant="link" size="xs" className="h-auto px-0 text-xs" aria-expanded={detailsOpen}
@@ -392,7 +432,8 @@ export default function App() {
               )}
             </AnimatePresence>
 
-            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+            {/* Search failed: calm banner with Try again / offline demo, above any older results. */}
+            {error && showResults && !loading && <EngineDownBanner onRetry={requestSearch} onOffline={switchToOfflineDemo} />}
 
             {/* After a search, Refine changes or removed words do not re-run it: say so, let the user choose.
                 (Typing in the box goes back to the start instead, see backToStart.) */}
@@ -408,16 +449,19 @@ export default function App() {
 
             {/* Results rise in once the box has started moving up ("panel reveal": 24px, 2px blur). */}
             <AnimatePresence mode="popLayout">
-              {showResults && (
+              {showResults && !(error && result == null && !loading) && (
                 <motion.div
                   key="results"
                   initial={{ opacity: 0, y: 24, filter: 'blur(2px)' }}
                   animate={{ opacity: 1, y: 0, filter: 'blur(0px)', transition: { duration: 0.4, ease: EASE, delay: 0.12 } }}
                   exit={{ opacity: 0, y: 16, filter: 'blur(2px)', transition: { duration: 0.2, ease: EASE } }}
                 >
+                  {/* Any request waiting > 3 s: the search may be waiting for /interpret, not only /recommend. */}
+                  {engine.phase !== 'ok' && <WakeLine phase={engine.phase} className="mb-4" />}
                   <Results
                     data={result}
                     loading={loading}
+                    onRelax={relax}
                     blanks={resultBlanks}
                     // A Sharpen answer is an explicit request: write it in the text, then re-rank.
                     onPick={(b, o) => {

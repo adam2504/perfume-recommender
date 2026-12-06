@@ -241,3 +241,17 @@ with its best guess (see `docs/feedforward-study.md`).
 - `familyPrefs` keys are the engine's 11 families (`Citrus`, `Fresh & Aquatic`, `Aromatic & Green`,
   `Floral`, `Fruity`, `Sweet & Gourmand`, `Spicy`, `Amber & Resins`, `Woods & Mosses`,
   `Musky & Powdery`, `Leather & Smoky`). The engine still accepts the 9 old names.
+
+### v4.8: readings switched off reach the live engine, and suggestions when fewer than 3 fit
+- `POST /recommend` reads `chips.removed`: the readings the user switched off. The live engine
+  re-reads the sentence without them. Before, the API dropped `chips`, so a word switched off in the
+  app still counted. `chips.kept` is still sent, for the offline mock only.
+- The response has `relaxations: Relaxation[]`. Empty when 3 perfumes fit. When fewer fit, each item
+  is one way to get more results, already checked by re-running the search with it:
+  `{ field: "budgetMax", value: { max, level } | null, label, found }`.
+  - Only the budget appears for now: it is the only hard filter that can leave fewer than 3
+    (an avoided note becomes a penalty instead when it would).
+  - `field` and `value` use the Refine format, so the app applies one like a Refine change
+    (`value: null` removes the budget from the sentence), then searches again.
+  - `found` = how many perfumes pass the filters with that change. "Remove the budget limit" is last.
+- The offline mock sends `relaxations: []`.

@@ -14,7 +14,7 @@ import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { cn } from '@/lib/utils'
-import type { Blank, BlankOption, Recommendation, RecommendResponse, ScoreBreakdown } from '@/types'
+import type { Blank, BlankOption, Recommendation, RecommendResponse, Relaxation, ScoreBreakdown } from '@/types'
 
 const LABELS: Record<keyof ScoreBreakdown, string> = {
   description: 'Description',
@@ -45,9 +45,11 @@ interface Props {
   onNewSearch: () => void
   /** "How we read this": the engine's readings, shown after the results. */
   readingDetails?: ReactNode
+  /** Fewer than 3 results: loosen a limit (rewrites the sentence, then searches again). */
+  onRelax: (r: Relaxation) => void
 }
 
-export function Results({ data, loading, blanks, onPick, onNewSearch, readingDetails }: Props) {
+export function Results({ data, loading, blanks, onPick, onNewSearch, readingDetails, onRelax }: Props) {
   // When the results first arrive, move the focus to the title so screen readers announce it.
   const titleRef = useRef<HTMLHeadingElement>(null)
   const hasData = data != null
@@ -76,6 +78,8 @@ export function Results({ data, loading, blanks, onPick, onNewSearch, readingDet
   }
 
   const [first, ...others] = data.results
+  const n = data.results.length
+  const title = n >= 3 ? 'Your top 3' : n === 0 ? 'No perfume fits all of that.' : `Only ${n} perfume${n > 1 ? 's' : ''} fit${n > 1 ? '' : 's'}.`
 
   return (
     // While re-ranking, keep the old cards visible but dimmed (no flash of empty content).
@@ -84,7 +88,7 @@ export function Results({ data, loading, blanks, onPick, onNewSearch, readingDet
       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0, transition: { duration: 0.35, ease: EASE } }}
         className="flex flex-wrap items-end gap-3 px-1">
         <div className="flex flex-col gap-1">
-          <h2 ref={titleRef} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none">Your top 3</h2>
+          <h2 ref={titleRef} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none">{title}</h2>
           <p className="text-sm text-muted-foreground">{data.profileSummary}</p>
         </div>
         <Button variant="ghost" size="sm" className="ml-auto rounded-full text-muted-foreground" onClick={onNewSearch}>
@@ -93,9 +97,9 @@ export function Results({ data, loading, blanks, onPick, onNewSearch, readingDet
         </Button>
       </motion.div>
 
-      {!first ? (
-        <p className="px-1">No perfume matches these constraints. Try a higher budget or remove a word.</p>
-      ) : (
+      {n < 3 && <RelaxPanel shown={n} relaxations={data.relaxations ?? []} onRelax={onRelax} disabled={loading} />}
+
+      {first && (
         // #1 is the hero (left, two rows tall), #2 and #3 are stacked on the right.
         <ol className="grid gap-4 md:grid-cols-[3fr_2fr] md:grid-rows-2">
           <AnimatePresence>
@@ -121,6 +125,35 @@ export function Results({ data, loading, blanks, onPick, onNewSearch, readingDet
         {readingDetails}
       </motion.div>
     </section>
+  )
+}
+
+/**
+ * Fewer than 3 results: say why, and offer the limits to loosen (from the engine, which checked
+ * that each one brings perfumes back). Above the cards, because it explains the empty places.
+ */
+function RelaxPanel({ shown, relaxations, onRelax, disabled }:
+  { shown: number; relaxations: Relaxation[]; onRelax: (r: Relaxation) => void; disabled: boolean }) {
+  const why = shown === 0
+    ? 'Your budget is the limit that rules out every perfume that matches the rest of your sentence.'
+    : `The ${shown === 1 ? 'other two places are' : 'third place is'} empty, because the other perfumes are over your budget.`
+  return (
+    <div role="status" className="flex flex-col gap-3 rounded-xl border border-dashed px-4 py-3">
+      <p className="text-sm text-muted-foreground">{why}</p>
+      {relaxations.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          {relaxations.map((r, i) => (
+            <Button key={r.label} size="sm" variant={i === 0 ? 'default' : 'outline'} className="rounded-full"
+              disabled={disabled} onClick={() => onRelax(r)}>
+              {r.label}
+              <span className="opacity-70">· {r.found} fit</span>
+            </Button>
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">Try a higher budget or remove a word.</p>
+      )}
+    </div>
   )
 }
 

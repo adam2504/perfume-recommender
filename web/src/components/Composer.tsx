@@ -28,7 +28,7 @@ import { BudgetSlider } from '@/questionnaire/BudgetSlider'
 import { ImportanceRow } from '@/components/FuzzyToggle'
 import type { Importance } from '@/lib/importance'
 import { cn } from '@/lib/utils'
-import type { Blank, BlankOption, Chip } from '@/types'
+import type { Blank, BlankOption, Chip, Span } from '@/types'
 
 /** Which word/token has its popover open. `pinned` = opened by click or keyboard (stays open). */
 export type Active = { id: string; pinned: boolean } | null
@@ -77,7 +77,8 @@ export function Composer(props: Props) {
   const openTimer = useRef<number | undefined>(undefined)
   const closeTimer = useRef<number | undefined>(undefined)
 
-  // Only decorate ranges that still match the text (it may have changed since the engine answered).
+  // Readings may be older than the text (it may have changed since the engine answered):
+  // each one is moved back onto its word (see `onItsWord`), or left out if the word is gone.
   // The price words are read here, from the text itself (same parser as the engine), so the
   // price card stays anchored while its own changes rewrite the sentence.
   const budgetNow = findBudgets(value)[0]
@@ -87,10 +88,10 @@ export function Composer(props: Props) {
     label: budgetNow.max == null ? 'No limit' : `${LEVEL_PHRASE[budgetNow.level]} $${budgetNow.max}`,
   } : null
   const wordChips = [
-    ...chips.filter((c) => c.type !== 'budget' && c.span && sameWord(value, c.span, c.word)),
+    ...chips.filter((c) => c.type !== 'budget').map((c) => onItsWord(value, c)).filter((c) => c != null),
     ...(budgetChip ? [budgetChip] : []),
   ]
-  const wordBlanks = blanks.filter((b) => b.span && sameWord(value, b.span, b.word)).slice(0, MAX_AMBER)
+  const wordBlanks = blanks.map((b) => onItsWord(value, b)).filter((b) => b != null).slice(0, MAX_AMBER)
 
   // "+ field" tokens wait for a typing pause, then show (max 3).
   // `settled` = the text as it was after the last pause. While typing, value !== settled.
@@ -395,10 +396,16 @@ function renderMirror(text: string, chips: Chip[], blanks: Blank[], removed: str
   ].sort((a, b) => a.span[0] - b.span[0] || (a.blank ? -1 : 1))
 
   const out: ReactNode[] = []
+  const seen = new Map<string, number>()
   let cursor = 0
   for (const r of ranges) {
     const [start, end] = r.span
     if (start < cursor) continue // overlaps a range already drawn
+    // React key: the reading id, so a word that stays keeps its element (no blink). A repeated word
+    // ("for spring, for spring") gives the same id twice: number the copies, or React mixes them up.
+    const n = seen.get(r.id) ?? 0
+    seen.set(r.id, n + 1)
+    const key = n ? `${r.id}#${n}` : r.id
     if (start > cursor) out.push(text.slice(cursor, start))
     const word = text.slice(start, end)
     const isActive = activeId === r.id
@@ -407,7 +414,7 @@ function renderMirror(text: string, chips: Chip[], blanks: Blank[], removed: str
 
     if (r.blank) {
       out.push(
-        <span key={r.id} data-id={r.id} className="relative rounded-sm bg-warning text-warning-foreground shadow-[0_0_0_3px_var(--warning)]">
+        <span key={key} data-id={r.id} className="relative rounded-sm bg-warning text-warning-foreground shadow-[0_0_0_3px_var(--warning)]">
           {word}
           {/* Small "?" badge, absolutely positioned so it does not shift the text. */}
           <span className="absolute -top-2.5 -right-2.5 flex size-4 items-center justify-center rounded-full bg-warning-foreground text-[10px] leading-none font-semibold text-background">
@@ -419,10 +426,11 @@ function renderMirror(text: string, chips: Chip[], blanks: Blank[], removed: str
       const isRemoved = removed.includes(r.id)
       out.push(
         <span
-          key={r.id}
+          key={key}
           data-id={r.id}
           className={cn(
-            'decoration-2 underline-offset-4',
+            // New readings fade their underline in. Readings that stay keep their element (key = id), so they don't blink.
+            'decoration-2 underline-offset-4 motion-safe:animate-[underline-in_150ms_ease-out]',
             isRemoved
               ? 'text-muted-foreground line-through decoration-muted-foreground/70'
               : r.chip!.type === 'avoid'
@@ -445,4 +453,24 @@ function renderMirror(text: string, chips: Chip[], blanks: Blank[], removed: str
   }
   out.push(text.slice(cursor))
   return out
+}
+
+/**
+ * The readings can be a moment older than the text: the engine answers ~0.5 s after the user typed on.
+ * Put a reading back on its word: same place if the word is still there, else the nearest copy of
+ * the word, else null (the word was deleted, or the reading has no word in the text).
+ * Before, a reading whose word had moved was hidden until the new answer came, so editing early in
+ * the sentence made every later underline blink. The returned copy carries the corrected span, so
+ * popovers and answers ("pick") use the right place.
+ */
+function onItsWord<T extends { span: Span | null; word: string | null }>(text: string, item: T): T | null {
+  if (!item.span || !item.word) return null
+  if (sameWord(text, item.span, item.word)) return item
+  const lower = text.toLowerCase()
+  const w = item.word.toLowerCase()
+  let best = -1
+  for (let i = lower.indexOf(w); i >= 0; i = lower.indexOf(w, i + 1)) {
+    if (best < 0 || Math.abs(i - item.span[0]) < Math.abs(best - item.span[0])) best = i
+  }
+  return best < 0 ? null : { ...item, span: [best, best + w.length] }
 }

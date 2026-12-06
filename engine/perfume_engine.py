@@ -667,4 +667,38 @@ def recommend(answers: dict, chips: dict | None = None, n: int = 3) -> dict:
     if not p["seasons"]:
         blanks.append({"id": "field:seasons", "span": None, "word": None, **FIELD_BLANKS["seasons"]})
     return {"profileSummary": f"Searched for: {build_reading(kept, a)}.", "results": results,
-            "blanks": blanks, "catalogueSize": eng.n}
+            "blanks": blanks, "catalogueSize": eng.n,
+            "relaxations": relaxations(a, kept, p, len(results)) if len(results) < n else []}
+
+
+def relaxations(a: dict, kept: list[dict], p: dict, shown: int) -> list[dict]:
+    """When fewer than 3 perfumes pass the filters: which limit to loosen, and how many would then fit.
+
+    Only the budget can cut the list below 3 (an avoided note becomes a penalty instead, see score_all).
+    Each option is checked by re-running the scoring with the looser budget, and kept only if it adds perfumes.
+    `field` and `value` use the app's Refine format, so the app applies an option like a Refine change.
+    """
+    if p["budget"] is None:
+        return []
+    budget = p["budget"]
+    original = next((c for c in kept if c["type"] == "budget"), {"id": "budget", "type": "budget", "span": None})
+    others = [c for c in kept if c["type"] != "budget"]
+    loose = {**a, "budgetMax": None}
+
+    def fits(level: str | None) -> int:
+        # Same budget chip (its span keeps the price words out of the description), looser tolerance.
+        chip = [] if level is None else [{**original, "value": budget, "tolerance": TOLERANCE[level]}]
+        table, _ = score_all(loose, others + chip)
+        return int(table["keep"].sum())
+
+    options = []
+    for level in ("around", "flexible"):
+        if TOLERANCE[level] > p["tolerance"]:
+            found = fits(level)
+            if found > shown:
+                options.append({"field": "budgetMax", "value": {"max": budget, "level": level},
+                                "label": f"Make the budget {'soft' if level == 'around' else 'flexible'} "
+                                         f"(up to ${round(budget * (1 + TOLERANCE[level])):g})", "found": found})
+                break   # the first level that helps is enough. Looser than that is "remove"
+    options.append({"field": "budgetMax", "value": None, "label": "Remove the budget limit", "found": fits(None)})
+    return options

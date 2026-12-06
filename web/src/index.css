@@ -151,6 +151,11 @@
     }
 }
 /* Respect the OS "reduce motion" setting for CSS transitions too (Motion handles its own). */
+/* Remote-engine states (components/EngineStatus.tsx, components/Composer.tsx). */
+@keyframes indeterminate { from { left: -33%; } to { left: 100%; } }
+/* A newly understood word: its underline fades in instead of popping (words that stay keep their element, so they don't blink). */
+@keyframes underline-in { from { text-decoration-color: transparent; } }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; }
 }

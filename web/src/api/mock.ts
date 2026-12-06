@@ -532,7 +532,7 @@ export async function mockRecommend(req: RecommendRequest): Promise<RecommendRes
   if (!p.seasons.length) blanks.push({ id: 'field:seasons', span: null, word: null, ...FIELD_BLANKS.seasons })
 
   return { profileSummary: `Searched for: ${buildReading(req.chips.kept, a)}.`, results: scored, blanks,
-    catalogueSize: cat.perfumes.length }
+    catalogueSize: cat.perfumes.length, relaxations: [] } // the offline demo does not suggest relaxations
 }
 
 /** Family -> adjective for the explanation sentence ("a floral scent"). */

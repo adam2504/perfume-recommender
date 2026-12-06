@@ -180,6 +180,8 @@ export interface InterpretResponse {
 
 export interface RecommendRequest {
   answers: Answers
+  /** kept: used by the offline mock. The live engine re-reads the text itself and only uses
+   *  `removed`, the readings the user switched off (contract v4.8). */
   chips: { kept: Chip[]; removed: string[] }
 }
 
@@ -226,4 +228,19 @@ export interface RecommendResponse {
   blanks: Blank[]
   /** Number of perfumes in the reference set (header: "Top 3 of N perfumes"). */
   catalogueSize: number
+  /** Only when fewer than 3 perfumes pass the filters: limits to loosen, each checked by the engine
+   *  to bring back more perfumes. Empty otherwise (contract v4.8). */
+  relaxations: Relaxation[]
+}
+
+/** One way to get more results. Same field and value format as a Refine change (lib/textFields.ts),
+ *  so the app applies it like one, then searches again. */
+export interface Relaxation {
+  field: 'budgetMax'
+  /** The new budget. null = remove the budget from the sentence. */
+  value: { max: number; level: 'strict' | 'around' | 'flexible' } | null
+  /** Button text, e.g. "Make the budget soft (up to $50)". */
+  label: string
+  /** How many perfumes would pass the filters with this change. */
+  found: number
 }

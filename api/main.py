@@ -38,8 +38,12 @@ class Answers(BaseModel):
     avoid: str = ""
     clarifications: dict[str, str | None] = {}
 
+class Chips(BaseModel):
+    removed: list[str] = []   # readings the user switched off in the app. The engine re-reads the text without them
+
 class RecommendRequest(BaseModel):
     answers: Answers
+    chips: Chips = Field(default_factory=Chips)
 
 class InterpretAnswers(Answers):          # everything from Answers...
     description: str = ""                 # ...but description is now optional
@@ -87,7 +91,7 @@ def health():
 
 @app.post("/recommend")
 def recommend_route(request: RecommendRequest):
-    recommendation = recommend(request.answers.model_dump(), None)
+    recommendation = recommend(request.answers.model_dump(), {"removed": request.chips.removed})
     names = [perfume["name"] for perfume in recommendation["results"]]
     logger.info('recommend: "%s" -> %s', request.answers.description, ", ".join(names))
     return recommendation

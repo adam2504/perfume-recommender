@@ -54,7 +54,7 @@ def test_embedding_readings():
 
 def test_recommend_shape_and_order():
     r = pe.recommend({"description": "a fresh citrus scent for summer"})
-    assert set(r) == {"profileSummary", "results", "blanks", "catalogueSize"}
+    assert set(r) == {"profileSummary", "results", "blanks", "catalogueSize", "relaxations"}
     assert r["catalogueSize"] == 255 and len(r["results"]) == 3
     scores = [x["score"] for x in r["results"]]
     assert scores == sorted(scores, reverse=True)
@@ -81,3 +81,13 @@ def test_strict_budget_and_avoid_are_filters():
 def test_season_left_out_when_not_asked():
     table, _ = pe.score_all({"description": "I want a woody perfume"}, pe.interpret("I want a woody perfume")["chips"])
     assert "s_season" not in table.columns
+
+
+def test_relaxations_only_when_short_and_they_help():
+    assert pe.recommend({"description": "a fresh citrus scent for summer"})["relaxations"] == []
+    r = pe.recommend({"description": "a woody perfume under $20"})
+    assert len(r["results"]) < 3 and r["relaxations"]
+    for x in r["relaxations"]:
+        assert set(x) == {"field", "value", "label", "found"} and x["field"] == "budgetMax"
+        assert x["found"] > len(r["results"])
+    assert r["relaxations"][-1]["value"] is None   # "Remove the budget limit" is always last
