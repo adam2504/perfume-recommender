@@ -1,23 +1,26 @@
 // App shell. Three states, all on one page:
 // 1. typing       : headline + "Searching for…" line + text box with underlined words
 // 2. in between   : same, but vague words (amber "?") and missing details ("+ budget") are asked inline
-// 3. results      : text box moves to the top, top 3 + "Sharpen" blanks + radar below
+// 3. results      : text box moves to the top, "What I assumed" row, top 3, radar below
 // Each thing is said once, where you act on it: the words carry the interaction, the line
 // summarises, the results show the outcome. Nothing is a separate "turn".
 
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { recommend, setOffline, USE_MOCK, wakeEngine } from '@/api/client'
+import { AssumedRow } from '@/components/AssumedRow'
 import { Composer, type Active } from '@/components/Composer'
 import { DecisionList } from '@/components/DecisionList'
 import { EngineDetails } from '@/components/EngineDetails'
 import { EngineDownBanner, OfflineTag, ReadingPausedLine, UnreadableLine, WakeLine } from '@/components/EngineStatus'
 import { FeedforwardLine } from '@/components/FeedforwardLine'
+import { EnglishOnlyLine, ExampleSentences, ReadingsHint } from '@/components/StartHelp'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { useEngine } from '@/hooks/useEngine'
 import { useInterpret } from '@/hooks/useInterpret'
-import { NICE_BEFORE } from '@/lib/importance'
+import { NICE_BEFORE, type Importance } from '@/lib/importance'
+import { hintSeen, markHintSeen } from '@/lib/firstVisit'
 import { INTENSITY } from '@/lib/levels'
 import { readFields, writeField, type BudgetValue, type SyncedKey, type SyncedValues } from '@/lib/textFields'
 import { cn } from '@/lib/utils'
@@ -148,6 +151,33 @@ export default function App() {
   const toggleRemoved = (chip: Chip) =>
     setRemoved((r) => (r.includes(chip.id) ? r.filter((id) => id !== chip.id) : [...r, chip.id]))
 
+  // A decision changed from its card (Feedforward). Strength pills rewrite the strength words
+  // ("light" -> "moderate"). Others store the user's choice for this word.
+  function decide(key: string, value: string) {
+    if (key === 'intensity') {
+      const i = INTENSITY.levels.indexOf(value)
+      if (i >= 0) setSynced('intensity', [i, i])
+      return
+    }
+    setAnswers((prev) => ({ ...prev, clarifications: { ...prev.clarifications, [key]: value } }))
+  }
+
+  // Fuzzy toggle on an accord/note, written into the sentence:
+  // must = plain "<word>", nice = "ideally <word>", not needed = removed from the search.
+  function setImportance(chip: Chip, v: Importance) {
+    setRemoved((r) => (v === 'off' ? (r.includes(chip.id) ? r : [...r, chip.id]) : r.filter((id) => id !== chip.id)))
+    if (v === 'off' || !chip.span) return
+    setAnswers((prev) => {
+      // The span may be stale for a moment after a rewrite: find the word near it.
+      const s0 = chip.word ? prev.description.indexOf(chip.word, Math.max(0, chip.span![0] - 20)) : chip.span![0]
+      if (s0 < 0) return prev
+      const before = prev.description.slice(0, s0)
+      const m = NICE_BEFORE.exec(before)
+      const head = v === 'nice' ? (m ? before : `${before}ideally `) : m ? before.slice(0, m.index) : before
+      return { ...prev, description: head + prev.description.slice(s0) }
+    })
+  }
+
   // 5. Recommendations. Once results are shown, any change re-ranks in place (debounced).
   //    Only on an explicit request: Enter / arrow, "Show top 3 now", "Update results", or a blank
   //    answered in the Sharpen panel. Editing the text after a search does NOT re-run it: the UI
@@ -200,7 +230,7 @@ export default function App() {
 
   const outdated = showResults && result != null && !loading && searchedKey !== requestKey
 
-  // Blanks shown under the results: vague words from /interpret + missing fields from /recommend.
+  // Open details on the results screen: vague words from /interpret + missing fields from /recommend.
   const resultBlanks = useMemo(() => {
     const all = [...interp.blanks.filter((b) => b.key === 'clarify'), ...(result?.blanks ?? [])]
     return all.filter((b, i) => all.findIndex((x) => x.id === b.id) === i)
@@ -258,6 +288,26 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
+  // Example sentence clicked: fill the box and put the cursor at the end, ready to search or edit.
+  function pickExample(sentence: string) {
+    update('description', sentence)
+    window.setTimeout(() => {
+      const ta = document.querySelector<HTMLTextAreaElement>('textarea[aria-label]')
+      ta?.focus()
+      ta?.setSelectionRange(sentence.length, sentence.length)
+    }, 0)
+  }
+
+  // One-time hint on the underlined words (Design screen 10): shown the first time a reading
+  // appears, gone for good after "Got it" or once any card has opened.
+  const [hintDone, setHintDone] = useState(hintSeen)
+  const dismissHint = () => {
+    markHintSeen()
+    setHintDone(true)
+  }
+  if (active && !hintDone) dismissHint()
+  const showHint = !hintDone && !showResults && interp.chips.some((c) => c.span)
+
   const hasText = answers.description.trim().length >= 12
   // A sentence with no reading at all: say how it will still be used (information, not an error).
   const unreadable = hasText && interp.ready && !interp.pending && interp.chips.length === 0
@@ -281,30 +331,8 @@ export default function App() {
       onPick={pick}
       onToggleRemoved={toggleRemoved}
       onBudget={(v) => setSynced('budgetMax', v)}
-      onDecide={(key, value) => {
-        // Strength pills rewrite the strength words ("light" -> "moderate"). Others add detail.
-        if (key === 'intensity') {
-          const i = INTENSITY.levels.indexOf(value)
-          if (i >= 0) setSynced('intensity', [i, i])
-          return
-        }
-        setAnswers((prev) => ({ ...prev, clarifications: { ...prev.clarifications, [key]: value } }))
-      }}
-      onImportance={(chip, v) => {
-        // Fuzzy toggle on an accord/note, written into the sentence:
-        // must = plain "<word>", nice = "ideally <word>", not needed = removed from the search.
-        setRemoved((r) => (v === 'off' ? (r.includes(chip.id) ? r : [...r, chip.id]) : r.filter((id) => id !== chip.id)))
-        if (v === 'off' || !chip.span) return
-        setAnswers((prev) => {
-          // The span may be stale for a moment after a rewrite: find the word near it.
-          const s0 = chip.word ? prev.description.indexOf(chip.word, Math.max(0, chip.span![0] - 20)) : chip.span![0]
-          if (s0 < 0) return prev
-          const before = prev.description.slice(0, s0)
-          const m = NICE_BEFORE.exec(before)
-          const head = v === 'nice' ? (m ? before : `${before}ideally `) : m ? before.slice(0, m.index) : before
-          return { ...prev, description: head + prev.description.slice(s0) }
-        })
-      }}
+      onDecide={decide}
+      onImportance={setImportance}
       onSubmit={requestSearch}
       loading={loading}
       refineOpen={refineOpen}
@@ -327,11 +355,10 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <div className="min-h-svh bg-background text-foreground">
           <header className="flex items-center justify-between px-6 py-4 text-sm">
-            <button type="button" onClick={reset} className="font-semibold">Scentwise</button>
+            <button type="button" onClick={reset} className="font-semibold">Perfume recommender</button>
             <span className="flex items-center gap-3 text-muted-foreground">
               {engine.offline && <OfflineTag onBack={USE_MOCK ? null : backToLive} />}
-              {!result ? 'Perfume finder'
-                : result.results.length >= 3 ? `Top 3 of ${result.catalogueSize} perfumes` : `${result.catalogueSize} perfumes compared`}
+              English only
             </span>
           </header>
 
@@ -392,8 +419,17 @@ export default function App() {
               )}
               </AnimatePresence>
               {composer}
+              {/* Empty box (Design screen 9): examples that show every feature in one click, and the
+                  English-only line, said before the user types rather than after a miss. */}
+              {!showResults && !answers.description.trim() && (
+                <>
+                  <ExampleSentences onPick={pickExample} />
+                  <EnglishOnlyLine />
+                </>
+              )}
               {!showResults && unreadable && <UnreadableLine />}
-              {!showResults && !unreadable && interp.chips.length + interp.blanks.length > 0 && (
+              {showHint && <ReadingsHint onDismiss={dismissHint} />}
+              {!showResults && !unreadable && !showHint && interp.chips.length + interp.blanks.length > 0 && (
                 <div className="flex flex-wrap items-baseline gap-x-2 px-2 text-xs text-muted-foreground">
                   <span>Underlined words are what the engine understood. Hover one to see how it was read and its similarity score.</span>
                   <Button variant="link" size="xs" className="h-auto px-0 text-xs" aria-expanded={detailsOpen}
@@ -427,7 +463,7 @@ export default function App() {
                   className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-3 px-1">
                   {/* Never block the user: they can search with blanks still open. */}
                   <Button className="rounded-full" onClick={requestSearch}>Show top 3 now</Button>
-                  <span className="text-xs text-muted-foreground">Open blanks stay editable under the results.</span>
+                  <span className="text-xs text-muted-foreground">Open details stay editable on the results screen.</span>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -462,12 +498,22 @@ export default function App() {
                     data={result}
                     loading={loading}
                     onRelax={relax}
-                    blanks={resultBlanks}
-                    // A Sharpen answer is an explicit request: write it in the text, then re-rank.
-                    onPick={(b, o) => {
-                      pick(b, o)
-                      requestSearch()
-                    }}
+                    // "What I assumed" (Design screen 11): every choice in it is an explicit request,
+                    // so it changes the sentence or the answers, then re-ranks in place.
+                    assumed={
+                      <AssumedRow
+                        text={answers.description}
+                        chips={interp.chips}
+                        blanks={resultBlanks}
+                        removed={removed}
+                        disabled={loading}
+                        onBudget={(v) => { setSynced('budgetMax', v); requestSearch() }}
+                        onImportance={(c, v) => { setImportance(c, v); requestSearch() }}
+                        onDecide={(k, v) => { decide(k, v); requestSearch() }}
+                        onToggleRemoved={(c) => { toggleRemoved(c); requestSearch() }}
+                        onPick={(b, o) => { pick(b, o); requestSearch() }}
+                      />
+                    }
                     onNewSearch={reset}
                     // "How we read this": the same readings, read-only, after the results (Design).
                     readingDetails={

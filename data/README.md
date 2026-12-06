@@ -47,6 +47,8 @@ python3 scripts/build_catalogue.py   # data/perfumes.csv -> web/src/data/catalog
 
 ## Longevity: an ESTIMATE (no column in the dataset)
 
+**6 Dec 2026: the longevity question was removed from the app.** The real engine never used it, only the offline demo did. The estimate below stays in the catalogue for a possible later version with real data.
+
 `scripts/build_catalogue.py` adds `longevity` (short / moderate / long) to the web catalogue only.
 It is estimated, not measured: concentration read in the name (extrait, parfum, intense = longer,
 eau de toilette, cologne = shorter) plus the main accords (woods, ambers, gourmands, leather =

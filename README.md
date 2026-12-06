@@ -7,6 +7,10 @@ Describe the perfume you want in your own words, for example *"a fresh citrus pe
 **Live demo:** https://perfume-recommender-jade.vercel.app
 (the free server sleeps after 15 idle minutes, so the first search can take about a minute)
 
+**English only:** the sentence model and the word lists are English, so describe the perfume in English. A French sentence gets an unreliable top 3.
+
+**Prices:** 73 of the 255 perfumes have no exact price. Their price is estimated from their price range (budget, mid-range, luxury) and shown as an estimate.
+
 NLP group project, ECE Paris, ING5 Data & AI, theme 6: semantic analysis and contextual recommendation.
 
 | While you type | Results |

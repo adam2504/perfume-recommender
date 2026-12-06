@@ -96,7 +96,6 @@ export const STEPS: Step[] = [
       { key: 'seasons', kind: 'multi', title: 'Seasons', options: SEASONS },
       { key: 'gender', kind: 'single', title: 'For whom?', options: GENDERS },
       { key: 'intensity', kind: 'likert', title: 'Intensity', scale: ['Skin scent', 'Very strong'] },
-      { key: 'longevity', kind: 'likert', title: 'Longevity (estimated)', scale: ['A few hours', 'All day'] },
       { key: 'budgetMax', kind: 'budget', title: 'Max budget ($ per 100 ml)' },
     ],
   },

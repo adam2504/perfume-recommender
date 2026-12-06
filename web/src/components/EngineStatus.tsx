@@ -74,6 +74,7 @@ export function UnreadableLine() {
   return (
     <p role="status" className="px-2 text-xs text-muted-foreground">
       I couldn't pick out a scent, season or budget. I'll compare your whole sentence with the perfume descriptions.
+      (The engine reads English only.)
     </p>
   )
 }

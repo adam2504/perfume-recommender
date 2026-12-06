@@ -1,4 +1,4 @@
-// Results: profile summary, top 3 cards, radar comparison, and the "Sharpen" blanks.
+// Results: profile summary, "What I assumed" row, top 3 cards, radar comparison.
 // Covers requirement 6 of the brief: profile summary, semantic scores, per-category scores,
 // ranked recommendations and a visualisation.
 
@@ -12,9 +12,9 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
 import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { TIER_PRICE } from '@/lib/fuzzy'
 import { cn } from '@/lib/utils'
-import type { Blank, BlankOption, Recommendation, RecommendResponse, Relaxation, ScoreBreakdown } from '@/types'
+import type { Recommendation, RecommendResponse, Relaxation, ScoreBreakdown } from '@/types'
 
 const LABELS: Record<keyof ScoreBreakdown, string> = {
   description: 'Description',
@@ -26,9 +26,22 @@ const LABELS: Record<keyof ScoreBreakdown, string> = {
 }
 const KEYS = Object.keys(LABELS) as (keyof ScoreBreakdown)[]
 const pct = (x: number) => Math.round(x * 100)
-/** "$180 / 100 ml", or the dataset tier when there is no exact price. */
-const priceLabel = (r: Recommendation) =>
-  r.price != null ? `$${Math.round(r.price)} / 100 ml` : r.priceTier ? `${r.priceTier} (no exact price)` : 'price unknown'
+/** "$180 / 100 ml". Without an exact price (73 of 255 perfumes), the engine uses a typical price for the
+ *  perfume's price tier (TIER_PRICE, same values as the engine): "about $60", with a small tag. */
+function Price({ r }: { r: Recommendation }) {
+  if (r.price != null) return <>{`$${Math.round(r.price)} / 100 ml`}</>
+  const typical = r.priceTier ? TIER_PRICE[r.priceTier] : undefined
+  if (!typical) return <>price unknown</>
+  return (
+    <>
+      {`about $${typical} / 100 ml`}
+      <Badge variant="outline" className="ml-1.5 align-middle font-normal text-muted-foreground"
+        title={`No exact price in the dataset: typical price of a ${r.priceTier} perfume`}>
+        price is an estimate
+      </Badge>
+    </>
+  )
+}
 
 // Reveal choreography (Design, screen 5): title, then #1 alone, then #2 and #3 ~120 ms later,
 // then the Sharpen panel, the radar and "How we read this".
@@ -39,8 +52,8 @@ const AFTER_CARDS = 0.55
 interface Props {
   data: RecommendResponse | null
   loading: boolean
-  blanks: Blank[]
-  onPick: (blank: Blank, option: BlankOption | null) => void
+  /** "What I assumed": the readings and open details, between the title and the cards. */
+  assumed?: ReactNode
   /** Start over: empty box, no results. */
   onNewSearch: () => void
   /** "How we read this": the engine's readings, shown after the results. */
@@ -49,7 +62,7 @@ interface Props {
   onRelax: (r: Relaxation) => void
 }
 
-export function Results({ data, loading, blanks, onPick, onNewSearch, readingDetails, onRelax }: Props) {
+export function Results({ data, loading, assumed, onNewSearch, readingDetails, onRelax }: Props) {
   // When the results first arrive, move the focus to the title so screen readers announce it.
   const titleRef = useRef<HTMLHeadingElement>(null)
   const hasData = data != null
@@ -97,6 +110,13 @@ export function Results({ data, loading, blanks, onPick, onNewSearch, readingDet
         </Button>
       </motion.div>
 
+      {/* Design screen 11: right under the title, visible without scrolling. */}
+      {assumed && (
+        <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0, transition: { duration: 0.35, ease: EASE, delay: 0.05 } }}>
+          {assumed}
+        </motion.div>
+      )}
+
       {n < 3 && <RelaxPanel shown={n} relaxations={data.relaxations ?? []} onRelax={onRelax} disabled={loading} />}
 
       {first && (
@@ -116,11 +136,10 @@ export function Results({ data, loading, blanks, onPick, onNewSearch, readingDet
         </ol>
       )}
 
-      {/* Then, in this order: Sharpen (acts on the ranking), radar (compares), how we read it. */}
+      {/* Then the radar (compares) and how we read it. */}
       <motion.div initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0, transition: { duration: 0.4, ease: EASE, delay: AFTER_CARDS } }}
         className="flex flex-col gap-5">
-        {blanks.length > 0 && <SharpenPanel blanks={blanks} onPick={onPick} />}
         {data.results.length > 0 && <RadarCard results={data.results} />}
         {readingDetails}
       </motion.div>
@@ -224,7 +243,8 @@ function HeroCard({ r, delay }: { r: Recommendation; delay: number }) {
           <CardTitle className="text-2xl">{r.name}</CardTitle>
           <CardDescription>
             {r.brand}
-            {` · ${priceLabel(r)}`}
+            {' · '}
+            <Price r={r} />
             {/* Fuzzy budget: kept although a bit over a soft budget ("around $X"). */}
             {r.budgetFit < 1 && (
               <Badge variant="outline" className="ml-1.5 align-middle text-warning-foreground">a bit over budget</Badge>
@@ -269,7 +289,8 @@ function SmallCard({ r, rank, delay }: { r: Recommendation; rank: number; delay:
         <CardTitle>{r.name}</CardTitle>
         <CardDescription>
           {r.brand}
-          {` · ${priceLabel(r)}`}
+          {' · '}
+          <Price r={r} />
           {/* Fuzzy budget: kept although a bit over a soft budget ("around $X"). */}
           {r.budgetFit < 1 && (
             <Badge variant="outline" className="ml-1.5 align-middle text-warning-foreground">a bit over budget</Badge>
@@ -282,45 +303,6 @@ function SmallCard({ r, rank, delay }: { r: Recommendation; rank: number; delay:
       <CardContent className="flex flex-col gap-3">
         <p className="line-clamp-2 text-sm text-muted-foreground">{r.explanation}</p>
         <Bars r={r} keys={['description', ...strongest]} delay={delay} tone="muted" />
-      </CardContent>
-    </Card>
-  )
-}
-
-/** "Sharpen these results": the open blanks, answered inline. The top 3 updates in place. */
-function SharpenPanel({ blanks, onPick }: Pick<Props, 'blanks' | 'onPick'>) {
-  return (
-    <Card className="bg-muted/50">
-      <CardHeader>
-        <CardTitle>Sharpen these results</CardTitle>
-        <CardDescription>
-          You skipped {blanks.length === 1 ? 'one question' : `${blanks.length} questions`} that would change the
-          ranking. Fill a blank and the top 3 updates in place, no new search.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        {blanks.map((b) => (
-          <div key={b.id} className="flex flex-wrap items-center gap-3">
-            <span className="min-w-36 text-sm">
-              {b.word ? `${b.question.replace('?', '')}` : b.question} <span aria-hidden className="text-warning-foreground">___</span>
-            </span>
-            <ToggleGroup
-              type="single"
-              variant="outline"
-              size="sm"
-              className="flex-wrap"
-              aria-label={b.question}
-              onValueChange={(v) => {
-                const opt = b.options.find((o) => String(o.value) === v)
-                if (opt) onPick(b, opt)
-              }}
-            >
-              {b.options.map((o) => (
-                <ToggleGroupItem key={String(o.value)} value={String(o.value)}>{o.label}</ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          </div>
-        ))}
       </CardContent>
     </Card>
   )

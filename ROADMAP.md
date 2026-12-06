@@ -1,0 +1,138 @@
+# Roadmap: what's left, in order
+
+The single list of what remains, so nothing gets lost. Built on 6 Dec 2026 from three audits (engine and API, interface, ML and evaluation) and the brief (*Projet : Analyse sémantique et systèmes intelligents de recommandation contextuelle*, theme 6).
+
+**How to use it**
+- Tick an item when it's done **and checked**, and add the commit next to it.
+- New idea or bug: add it to the right section with its source, rather than keeping it in a chat.
+- **Presentation: Tuesday 8 Dec 2026.** It doesn't cut the list: the project's end goal is a portfolio piece, so everything here stays, in order. What's ready by Tuesday gets presented.
+
+**Priorities**
+- **P0, the grade:** a requirement of the brief that is missing or weak.
+- **P1, the demo:** something that can break or mislead in front of the class.
+- **P2, quality:** tests, robustness, documentation.
+- **P3, polish:** interface details, nice to have.
+
+**Sources:** `brief` = the PDF, `eng` = engine and API audit, `ui` = interface audit, `ml` = ML and evaluation audit. ✓ = checked by running it, the rest is reported and still to confirm.
+
+---
+
+## Decisions (taken 6 Dec 2026)
+
+| # | Question | Decision | What follows |
+|---|---|---|---|
+| D1 | Deadline | Presentation on Tuesday 8 Dec. The roadmap stays the same: the goal is the portfolio | nothing is dropped, order unchanged |
+| D2 | App name | **Perfume recommender**, plain | done in the app (header, tab title), README screenshots retaken |
+| D3 | Perfumes without an exact price (73 of 255 ✓) | **Kept**, with the price shown as an estimate | done: cards say "about $60 / 100 ml" with a "price is an estimate" tag. See B3 for the filter wording |
+| D4 | French input | **English only**, said in the app and the README | done: "English only" in the header, a line under the empty box, and in the "couldn't read" line. A multilingual model is a possible later addition, not planned |
+| D5 | Longevity question | **Removed** (no longevity data in the dataset). Possible future addition, not urgent | done in the questionnaire. The API still accepts the field and ignores it |
+| D6 | Render paid plan | **Stay on the free plan** | open the site a few minutes before the demo (B7) |
+| D7 | Interface for users who type and press Enter | Design drew screens 9 to 12 (`design_sheet.pen`). **Built: screens 9, 10 and 11 (option A)**. Option B was the fallback, not built | done, see U1 |
+| D8 | Who presents what | **Decided by the team** | T4 |
+
+---
+
+## P0: requirements of the brief
+
+| # | Item | Source | Done when | Estimate |
+|---|---|---|---|---|
+| R1 | [ ] **Use the 4 ignored questionnaire answers** in the real engine: emotion text, reference perfume, avoid text, has-a-reference. Today they change nothing ✓. Longevity was removed (D5), so the slides say why: theme 6 lists "tenue", the dataset has no such data | brief req 1 (free-text answers must be analysed), `eng` | each answer changes the ranking, with a test per answer | 2 h |
+| R2 | [ ] **Classic word embeddings:** GloVe or fastText compared with SBERT on the 20 season phrases, same method, one table | brief req 3, `eng` `ml` `ui` | notebook with the comparison table and a conclusion | 2 h |
+| R3 | [ ] **Written justification** of SBERT and cosine similarity: why a sentence model, why cosine, why not a cross-encoder or an LLM. Each claim points to one of our results | brief req 3 ("expliquer pourquoi") | a section in the report and in notebook 04 | 1 h |
+| R4 | [ ] **Justify the scoring formula and the weights.** Our formula is the brief's own weighted mean, over the asked categories only. The weights (0.40, 0.25, 0.10, 0.10, 0.10, 0.05) were never tuned | brief req 4, `eng` `ml` | an argued paragraph, ideally a small "with and without each signal" test on about 10 new sentences | 1 to 2 h |
+| R5 | [ ] **Show the semantic evidence** on each card: the sentence of the perfume's description that matched, with its cosine score. The engine already picks that sentence | brief req 6 ("montrer comment les résultats sont obtenus"), `ui` | the API returns it, the card quotes it | 1.5 h |
+| R6 | [ ] **Show each signal's contribution** to the final score (weight × score), so "description counts 40 %" is visible. Replace or complement the radar, which often has 3 axes and little information | brief req 5 ("principaux critères") and 6, `ui` | the API returns the weights, the card shows the contribution bar | 1.5 h |
+| R7 | [ ] **Make the questionnaire visible.** Renamed "Questionnaire" (was "Refine") ✓. Left: open it during the demo | brief req 1, `ui` | shown in the demo | 5 min |
+| R8 | [ ] **Use the brief's words:** call the per-category bars the "coverage score" (score de couverture) in the app and the slides | brief, expected results | wording updated | 15 min |
+| R9 | [ ] **Slides:** semantic analysis first, then scoring, demo, difficulties and how we solved them | brief, deliverables and presentation | slides ready, each member has a part | 3 h |
+| R10 | [ ] **Documentation in the notebooks:** check that each notebook explains its steps (data 01, engine 01 to 04) | brief, deliverables ("documentation intégrée aux notebooks") | read through, missing markdown added | 1 h |
+| R11 | [ ] **Comment the engine's steps:** `perfume_engine.py` has 36 comment lines out of 704. One short comment per step (read, match, score, filter, explain) | brief, deliverables ("code commenté"), `ml` | a reader follows the pipeline from the comments alone | 1 h |
+| R12 | [ ] **Explain how occasion is scored** today (in the code and the report): the brief asks for the occasion to be analysed, and nobody can explain our rule in one sentence yet | brief req 2, `ml` | one paragraph and a comment at the scoring line | 30 min |
+| R13 | [ ] **"Stored" profile:** the brief asks for the user's profile to be stored. Today it's only a JSON export. Say so plainly in the report, or keep the last profiles in the browser | brief req 1, `ml` | wording or a small feature, decided together | 15 min to 1 h |
+
+Not required: clustering (optional in the brief, a "could" for later), the generative-AI bonuses (an LLM, a chatbot, RAG, an agent). Worth saying in the slides: the questions on vague words ("What kind of fresh?") are close to bonus B, without an LLM.
+
+---
+
+## P1: demo and credibility
+
+| # | Item | Source | Done when | Estimate |
+|---|---|---|---|---|
+| B1 | [ ] **Nonsense input gets a confident answer:** "asdf qwerty" returns 3 perfumes, the first at 1.00. The best match is always rescaled to 1.00, so it's a rank, not a confidence | `ml` | no results when nothing is understood (the "couldn't read" line exists, the search should follow it) | 45 min |
+| B2 | [ ] **A sentence with only a negation** ("I hate vanilla") returns 3 perfumes scored 0.0 in an arbitrary order | `ml` | the app asks what the user wants instead | 30 min |
+| B3 | [ ] **Missing prices** (D3: kept, estimated). Cards done. Left: the strict-budget filter uses the estimate, so say it where the budget is shown ("estimated prices count") | `ml` `ui` | the budget line mentions estimates when a result has one | 20 min |
+| B4 | [x] **French input** (D4: English only): note on the empty screen and in the "couldn't read" line, README says it. ⚠ The brief's own example (p. 15) is in French, the most likely thing a grader types: the demo starts in English on purpose and says why | `ml` | done, checked on the local app | n/a |
+| B5 | [ ] **Keep the user's words** in the profile line and the cards: "not too sweet" currently becomes "no sweet" and "No strong sweet." | `ui`, brief req 6 (profile summary) | the user's phrasing is kept | 30 min |
+| B6 | [ ] **Grade the 13 ungraded perfumes** in `engine/eval/to_grade.csv`. Until then, don't quote any "engine better than version B" number | `ml` | file filled, notebook 04 rerun | 10 min |
+| B7 | [ ] **Cold start:** measure a real wake-up of the Render server after it sleeps, then plan the demo (open early, or D6) | `eng` | time measured and written in `docs/deployment.md` | 20 min |
+| B8 | [ ] **Text length limit on the public API** (today anyone can send a huge text) | `eng` | `max_length` on the request fields, test for a 422 | 10 min |
+| B9 | [ ] **Duplicate reading ids** when a word repeats ("for spring, for spring"), against contract v4.6. The app copes, the engine should number repeats | `eng` ✓ | ids unique, test | 20 min |
+| B10 | [ ] **Demo script:** a budget sentence, a negation ("not too sweet"), an indirect season ("snow outside, by the fire"). Avoid a negation alone. Have the English version of the brief's p. 15 example ready, since that's the one a grader will think of | `ml` | written, rehearsed on the live site | 30 min |
+
+---
+
+## P2: quality, tests, documentation
+
+| # | Item | Source | Estimate |
+|---|---|---|---|
+| Q1 | [ ] **Automated browser test** of the app (Playwright): fast typing, search, top 3 shown. The fast-typing crash of 6 Dec got through because nothing tests the interface | `eng` | 1 h |
+| Q2 | [ ] **Behaviour checks on the live API:** a strict budget is respected, "not sweet" is respected, gender, season | `ml` | 1 h |
+| Q3 | [ ] **Keyword baseline** (TF-IDF) on the 10 test sentences, to show what semantics adds | `ml`, optional | 1 h |
+| Q4 | [ ] **One source for the contract:** FastAPI `response_model`, or TypeScript types generated from `/openapi.json`. Today both sides are written by hand (that's how removed readings were ignored) | `eng` | 1 h |
+| Q5 | [ ] **Offline demo engine drift:** `web/src/api/mock.ts` re-implements the logic and is drifting. Keep it labelled "simplified", or reduce it | `eng` | as needed |
+| Q6 | [ ] **`engine/eval/README.md`** is out of date | `eng` | 15 min |
+| Q7 | [ ] **Logs and privacy:** say in the README that sentences are logged on the server. The log file is lost on each Render redeploy | `eng` | 10 min |
+| Q8 | [ ] **Write the known limits** in the report: season threshold chosen after seeing results (5 of 32 neutral sentences still get a season), 10 sentences and one grader, "smoked" read as tobacco, "orangey" as fruity, `eval_10` at 0, "rainy day in a library" | `ml` | 30 min |
+| Q9 | [ ] **Check the top result's family** against the request ("a fresh citrus scent for summer" gives a Fruity perfume first) and that its explanation reads well | `ml` | 20 min |
+
+---
+
+## P3: interface polish
+
+| # | Item | Source |
+|---|---|---|
+| U1 | [x] **Users who type and press Enter at once** (D7): 3 example sentences on the empty screen, a "What I assumed" row under "Your top 3" (replaces "Sharpen these results"), a one-time hint, ↓ to reach the readings (Enter opens a card, Esc goes back). Checked on the local app, live and offline engines. Not done: Tab into the readings (it would break the normal Tab order), a phone layout check | `ui` |
+| U2 | [x] Leftover wording from the dropped "Leaving Blanks" idea: "Open blanks stay editable" and the "Fill a blank" panel are gone | `ui` |
+| U3 | [ ] The three cards end with the same sentence ("Loved in summer. No strong sweet."). Lead with what differs | `ui` |
+| U4 | [ ] Two main buttons on the in-between screen (the arrow and "Show top 3 now") | `ui` |
+| U5 | [ ] Empty area at the bottom of the best-match card | `ui` |
+| U6 | [ ] "Not too sweet" is red, which reads as an error. Use a calmer "avoid" style | `ui` |
+| U7 | [ ] 60+ note chips in the questionnaire, with no search | `ui` |
+| U8 | [ ] ~~Page title is "web"~~ (fixed). The price slider has no accessible name. The last price bar's label says "between $400 and $420" but means "$400 and more" ✓ | `ui` |
+| U9 | [ ] **Pre-demo checks:** 360 px (the start placeholder is clipped behind Refine), touch (hover cards), contrast of grey and amber text, small 10–11 px labels, reduced motion, screenshots for the report | `ui` |
+| U10 | [x] After D2: new name in the app, new README screenshots | `ui` `eng` |
+
+---
+
+## Team and admin
+
+| # | Item |
+|---|---|
+| T1 | [ ] Valentine and Marwan accept the GitHub invitations, and know the repo is public |
+| T2 | [ ] Marwan's part described in the README credits |
+| T3 | [ ] Valentine's own work on the project: pushed to a branch and merged, so nothing is done twice |
+| T4 | [ ] Split between the lab and the project agreed |
+| T5 | [ ] A 30-minute walkthrough so every member can explain the engine and the scoring (`docs/deployment.md`, notebook 04) |
+
+---
+
+## Suggested order
+
+1. **Now:** quick wins B6, B8, R7, R8 (about 1 h together).
+2. **Next:** R1, then R2 with R3, then R4 and R12.
+3. **Then:** R5 and R6 (the API change and the cards), B1 to B3, B5, R11, R13.
+4. **For Tuesday's presentation:** R9, R10, B7, B10, U9, T5, as far as they're ready.
+5. **After Tuesday, for the portfolio:** whatever is left above, then Q1 to Q9 (evaluation comes after the graded items), then U2 to U8. Later ideas: clustering, longevity, a multilingual model.
+
+---
+
+## Done (for the record)
+
+- Real engine live, contract v4.7: "not asked" instead of 0.50, 11 families (`c566bab`)
+- CI with gated deploys on Render and Vercel (`89be6a4`, `09c8e05`)
+- How it's deployed (`fded00b`)
+- Remote-engine states: wake-up, failure banner, offline demo, unreadable sentence, budget suggestions, contract v4.8 (`3665526`)
+- Fast-typing crash fixed (`e76f7ab`)
+- README for visitors, MIT licence, repo public (`1053bf3`)
+- Decisions D2 to D5 in the app: name, estimated prices, English-only note, longevity removed, new screenshots
+- Design screens 9, 10 and 11 built: example sentences, "Questionnaire", English-only lines, one-time hint, ↓ keyboard path, "What I assumed" row

@@ -14,21 +14,17 @@
 //    spans' rectangles to know which word is under it, and open ONE popover anchored there.
 // The engine gives the character range of each word (`span`), see docs/api-contract.md.
 
-import { ArrowUp, Loader2, Pencil, Plus, Search, SlidersHorizontal } from 'lucide-react'
+import { ArrowDown, ArrowUp, Loader2, Pencil, Plus, Search, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { BlankMenu } from '@/components/BlankMenu'
-import { DecisionMenu } from '@/components/DecisionMenu'
-import { ReadingMenu } from '@/components/ReadingMenu'
+import { ReadingCard } from '@/components/ReadingCard'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
-import { findBudgets, LEVEL_PHRASE, LEVEL_TOLERANCE } from '@/lib/fuzzy'
-import { sameWord, type BudgetValue } from '@/lib/textFields'
-import { BudgetSlider } from '@/questionnaire/BudgetSlider'
-import { ImportanceRow } from '@/components/FuzzyToggle'
 import type { Importance } from '@/lib/importance'
+import { budgetValue, onItsWord, wordReadings } from '@/lib/readings'
+import type { BudgetValue } from '@/lib/textFields'
 import { cn } from '@/lib/utils'
-import type { Blank, BlankOption, Chip, Span } from '@/types'
+import type { Blank, BlankOption, Chip } from '@/types'
 
 /** Which word/token has its popover open. `pinned` = opened by click or keyboard (stays open). */
 export type Active = { id: string; pinned: boolean } | null
@@ -79,18 +75,8 @@ export function Composer(props: Props) {
 
   // Readings may be older than the text (it may have changed since the engine answered):
   // each one is moved back onto its word (see `onItsWord`), or left out if the word is gone.
-  // The price words are read here, from the text itself (same parser as the engine), so the
-  // price card stays anchored while its own changes rewrite the sentence.
-  const budgetNow = findBudgets(value)[0]
-  const budgetChip: Chip | null = budgetNow ? {
-    id: 'budget', type: 'budget', source: 'rule', score: null, span: budgetNow.span, word: budgetNow.text,
-    value: budgetNow.max ?? 'none', soft: budgetNow.soft, tolerance: LEVEL_TOLERANCE[budgetNow.level],
-    label: budgetNow.max == null ? 'No limit' : `${LEVEL_PHRASE[budgetNow.level]} $${budgetNow.max}`,
-  } : null
-  const wordChips = [
-    ...chips.filter((c) => c.type !== 'budget').map((c) => onItsWord(value, c)).filter((c) => c != null),
-    ...(budgetChip ? [budgetChip] : []),
-  ]
+  // The price reading is rebuilt from the text itself (see lib/readings.ts).
+  const wordChips = wordReadings(value, chips)
   const wordBlanks = blanks.map((b) => onItsWord(value, b)).filter((b) => b != null).slice(0, MAX_AMBER)
 
   // "+ field" tokens wait for a typing pause, then show (max 3).
@@ -103,6 +89,52 @@ export function Composer(props: Props) {
   const paused = settled === value
   const tokens = props.showTokens && paused ? blanks.filter((b) => !b.span).slice(0, MAX_TOKENS) : []
   const openCount = wordBlanks.length + tokens.length
+
+  // ---------- keyboard path (Design screen 10) ----------
+  // With the caret at the end of the text, the down arrow moves into the readings: arrows go from
+  // one to the next, Enter opens its card, Escape goes back to typing. The focus stays in the
+  // textarea, so typing any other key just continues the sentence. Enter still searches otherwise.
+  const navIds = drawnIds(wordChips, wordBlanks).concat(tokens.map((b) => b.id))
+  const [kbId, setKbId] = useState<string | null>(null)
+  const kbOn = kbId != null && navIds.includes(kbId)
+  const kbChip = wordChips.find((c) => c.id === kbId)
+  const kbBlank = blanks.find((b) => b.id === kbId)
+  const kbSay = !kbOn ? '' : `${kbChip ? kbChip.word : kbBlank?.word ?? kbBlank?.label ?? ''}: ${
+    kbChip ? kbChip.label : kbBlank?.question ?? ''}. ${navIds.indexOf(kbId!) + 1} of ${navIds.length}. Enter opens it, Escape goes back to typing.`
+
+  function handleKeys(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (kbOn) {
+      const i = navIds.indexOf(kbId!)
+      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+        e.preventDefault()
+        setKbId(navIds[Math.min(i + 1, navIds.length - 1)])
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+        e.preventDefault()
+        setKbId(i === 0 ? null : navIds[i - 1])
+      } else if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault()
+        clearTimers()
+        setActive({ id: kbId!, pinned: true })
+      } else if (e.key === 'Escape') {
+        e.preventDefault()
+        setKbId(null)
+      } else if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) {
+        setKbId(null) // any other key: back to typing, the key does its usual job
+      }
+      return
+    }
+    const atEnd = e.currentTarget.selectionStart === value.length && e.currentTarget.selectionEnd === value.length
+    if (e.key === 'ArrowDown' && atEnd && navIds.length > 0) {
+      e.preventDefault()
+      setKbId(navIds[0])
+      return
+    }
+    // Enter = search, Shift+Enter = new line (chat convention).
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      props.onSubmit()
+    }
+  }
 
   // ---------- hover / click logic ----------
 
@@ -238,7 +270,7 @@ export function Composer(props: Props) {
         {/* Mirror: the visible text + decorations. Hidden from screen readers (the textarea has the text,
             and "Engine details" lists the readings). */}
         <div ref={mirrorRef} aria-hidden className={cn(TEXT, 'pointer-events-none min-h-14 text-foreground')}>
-          {renderMirror(value, wordChips, wordBlanks, removed, active?.id ?? null)}
+          {renderMirror(value, wordChips, wordBlanks, removed, active?.id ?? (kbOn ? kbId : null))}
           {tokens.map((b) => (
             // Type 3, "ghost" style: dashed outline + "+" icon, no fill (Design).
             <span
@@ -246,7 +278,7 @@ export function Composer(props: Props) {
               data-id={b.id}
               className={cn(
                 'ml-1.5 inline-flex items-center gap-0.5 rounded-full border border-dashed border-muted-foreground/50 px-2 py-0.5 align-[1px] text-xs leading-none text-muted-foreground',
-                active?.id === b.id && 'border-foreground/60 text-foreground',
+                (active?.id === b.id || (kbOn && kbId === b.id)) && 'border-foreground/60 text-foreground',
               )}
             >
               <Plus className="size-3" aria-hidden />
@@ -267,15 +299,15 @@ export function Composer(props: Props) {
           )}
           value={value}
           onChange={(e) => props.onChange(e.target.value)}
-          onClick={handleClick}
-          onKeyDown={(e) => {
-            // Enter = search, Shift+Enter = new line (chat convention).
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault()
-              props.onSubmit()
-            }
+          onClick={(e) => {
+            setKbId(null)
+            handleClick(e)
           }}
+          onKeyDown={handleKeys}
+          // Leaving the box ends the keyboard path, unless the focus went into the card it opened.
+          onBlur={() => !latest.current?.pinned && setKbId(null)}
         />
+        <span className="sr-only" aria-live="polite">{kbSay}</span>
       </div>
 
       {/* Bottom bar */}
@@ -289,17 +321,27 @@ export function Composer(props: Props) {
           onClick={props.onToggleRefine}
         >
           <SlidersHorizontal data-icon="inline-start" />
-          Refine
+          Questionnaire
         </Button>
         {openCount > 0 && (
           <Badge className="bg-warning text-warning-foreground">
             {openCount} {openCount === 1 ? 'detail' : 'details'} open
           </Badge>
         )}
+        {/* Keyboard path hint: only when there are readings to review, and not on touch screens. */}
+        {navIds.length > 0 && (
+          <span className="ml-auto hidden items-center gap-1.5 text-xs text-muted-foreground [@media(hover:hover)]:flex">
+            <kbd className="flex size-5 items-center justify-center rounded border bg-background font-sans">
+              <ArrowDown className="size-3" aria-hidden />
+              <span className="sr-only">Down arrow</span>
+            </kbd>
+            {kbOn ? 'Enter opens it, Esc goes back' : 'to review the readings'}
+          </span>
+        )}
         <Button
           type="button"
           size="icon"
-          className="ml-auto rounded-full"
+          className={cn('rounded-full', navIds.length > 0 ? 'ml-2' : 'ml-auto')}
           aria-label="Find my perfume"
           disabled={value.trim().length < 3 || loading}
           onClick={props.onSubmit}
@@ -334,47 +376,18 @@ export function Composer(props: Props) {
           onMouseEnter={() => window.clearTimeout(closeTimer.current)}
           onMouseLeave={scheduleClose}
         >
-          {activeChip?.type === 'budget' && (
-            // The price is a rule the user tunes, not just a reading: edit it right here.
-            <BudgetSlider
-              compact
-              title="Price rule"
-              value={budgetNow ? { max: budgetNow.max, level: budgetNow.level } : null}
-              onCommit={props.onBudget}
-            />
-          )}
-          {(activeChip?.type === 'accord' || activeChip?.type === 'note') && activeChip.importance && (
-            // Fuzzy UI (18 s of the demo): how much do you want it? Must / nice to have / not needed.
-            <div className={cn('min-w-64', activeChip.decision && 'mb-3 border-b pb-3')}>
-              <ImportanceRow
-                name={String(activeChip.value)}
-                value={removed.includes(activeChip.id) ? 'off' : activeChip.importance}
-                onChange={(v) => props.onImportance(activeChip, v)}
-              />
-            </div>
-          )}
-          {activeChip?.decision && activeChip.type !== 'budget' && (
-            <DecisionMenu chip={activeChip} onDecide={props.onDecide} />
-          )}
-          {activeChip && activeChip.type !== 'budget' && !activeChip.decision && !activeChip.importance && (
-            <ReadingMenu
-              chip={activeChip}
-              removed={removed.includes(activeChip.id)}
-              onToggleRemoved={(chip) => {
-                props.onToggleRemoved(chip)
-                setActive(null)
-              }}
-            />
-          )}
-          {activeBlank && (
-            <BlankMenu
-              blank={activeBlank}
-              onPick={(b, opt) => {
-                onPick(b, opt)
-                setActive(null)
-              }}
-            />
-          )}
+          <ReadingCard
+            chip={activeChip}
+            blank={activeBlank}
+            removed={removed}
+            budget={budgetValue(value)}
+            onBudget={props.onBudget}
+            onImportance={props.onImportance}
+            onDecide={props.onDecide}
+            onToggleRemoved={props.onToggleRemoved}
+            onPick={onPick}
+            onDone={() => setActive(null)}
+          />
         </PopoverContent>
       </Popover>
     </div>
@@ -455,22 +468,18 @@ function renderMirror(text: string, chips: Chip[], blanks: Blank[], removed: str
   return out
 }
 
-/**
- * The readings can be a moment older than the text: the engine answers ~0.5 s after the user typed on.
- * Put a reading back on its word: same place if the word is still there, else the nearest copy of
- * the word, else null (the word was deleted, or the reading has no word in the text).
- * Before, a reading whose word had moved was hidden until the new answer came, so editing early in
- * the sentence made every later underline blink. The returned copy carries the corrected span, so
- * popovers and answers ("pick") use the right place.
- */
-function onItsWord<T extends { span: Span | null; word: string | null }>(text: string, item: T): T | null {
-  if (!item.span || !item.word) return null
-  if (sameWord(text, item.span, item.word)) return item
-  const lower = text.toLowerCase()
-  const w = item.word.toLowerCase()
-  let best = -1
-  for (let i = lower.indexOf(w); i >= 0; i = lower.indexOf(w, i + 1)) {
-    if (best < 0 || Math.abs(i - item.span[0]) < Math.abs(best - item.span[0])) best = i
+/** Ids of the decorated words, in text order, as renderMirror draws them (overlaps skipped, blanks first). */
+function drawnIds(chips: Chip[], blanks: Blank[]): string[] {
+  const ranges = [
+    ...blanks.map((b) => ({ span: b.span!, id: b.id, blank: true })),
+    ...chips.map((c) => ({ span: c.span!, id: c.id, blank: false })),
+  ].sort((a, b) => a.span[0] - b.span[0] || (a.blank ? -1 : 1))
+  const ids: string[] = []
+  let cursor = 0
+  for (const r of ranges) {
+    if (r.span[0] < cursor) continue
+    if (!ids.includes(r.id)) ids.push(r.id)
+    cursor = r.span[1]
   }
-  return best < 0 ? null : { ...item, span: [best, best + w.length] }
+  return ids
 }

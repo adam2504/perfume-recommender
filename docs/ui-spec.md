@@ -20,6 +20,12 @@ of guessing. Missing fields appear as "+ occasion" tokens after the text. The fu
 stays in "Refine" (the brief requires it). After the first results, open questions move to the
 "Sharpen these results" panel: filling one re-ranks in place.
 
+**Since 6 Dec 2026 (Design screens 9 to 11):** "Refine" is called "Questionnaire". The "Sharpen"
+panel is replaced by a "What I assumed" row right under "Your top 3": every reading and open detail
+as a token that opens the same card as in the text box, and a choice re-ranks in place. The empty
+screen has 3 example sentences and an English-only line, the typing screen a one-time hint and a
+down-arrow path into the readings.
+
 ## Required by the brief (requirement 6)
 - Profile summary: done
 - Per-category scores: done (CSS bars)
