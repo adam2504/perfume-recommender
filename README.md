@@ -1,67 +1,101 @@
-# Perfume recommender (NLP project, ING5, theme 6)
+# Perfume recommender: describe it, get your top 3
 
 [![CI](https://github.com/adam2504/perfume-recommender/actions/workflows/ci.yml/badge.svg)](https://github.com/adam2504/perfume-recommender/actions/workflows/ci.yml)
 
-Users describe the perfume they want in free text and answer a questionnaire.
-A semantic engine (embeddings + cosine similarity + scoring) compares that to ~255 reference
-perfumes and returns the top 3, with per-category scores and an explanation.
+Describe the perfume you want in your own words, for example *"a fresh citrus perfume for summer, not too sweet, around $120"*. A semantic engine reads the sentence, shows what it understood while you type, and returns the 3 closest perfumes out of 255, each with its scores and a written explanation.
 
-## Layout
+**Live demo:** https://perfume-recommender-jade.vercel.app
+(the free server sleeps after 15 idle minutes, so the first search can take about a minute)
 
-| Folder    | What                                          | Owner           |
-|-----------|-----------------------------------------------|-----------------|
-| `web/`    | React + TypeScript UI (Vite)                  | Adam            |
-| `api/`    | FastAPI server wrapping the engine            | Adam (later)    |
-| `engine/` | Embeddings, similarity, scoring, explanations | engine teammate |
-| `data/`   | Reference perfume dataset                     | dataset teammate |
-| `docs/`   | API contract and UI spec                      | everyone        |
+NLP group project, ECE Paris, ING5 Data & AI, theme 6: semantic analysis and contextual recommendation.
 
-## Run the UI
+| While you type | Results |
+|---|---|
+| ![The engine underlines what it understood while you type](docs/images/typing.png) | ![Top 3 with per-category scores and explanations](docs/images/results.png) |
 
-```bash
-cd web
-npm install
-npm run dev        # http://localhost:5173
+## How it works
+
+**1. Reading the sentence (`/interpret`, after each typing pause)**
+- **Rules** find what has a fixed form: budgets ("under $80", "around $150"), negations ("not too sweet", "no oud" become things to avoid), seasons, occasions and strength words.
+- **Embeddings** catch words that are in no list. Each word is turned into a vector with [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) and compared by **cosine similarity** with the dataset's 64 accords and 412 notes. "honeyed" finds honey, "chocolatey" finds chocolate.
+- **Indirect seasons:** "snow outside, by the fire" is compared with season phrases and reads as winter. Below a similarity of 0.25, no season is guessed.
+- Every reading is underlined in the text box, with its source and score on hover, and can be changed or switched off.
+
+**2. Ranking (`/recommend`)**
+- **Description similarity:** the sentence is compared with each of the 1,775 sentences of the perfume descriptions, and a perfume keeps its best sentence. Three ways of using the descriptions were compared and graded before choosing this one (`engine/notebooks/02_description_ranking.ipynb`).
+- **Other signals,** only for what the user asked: family and notes, season, occasion, strength, mood.
+- **Score:** a weighted mean of the asked signals only (description 0.40, family 0.25, season, occasion and strength 0.10 each, mood 0.05). A category nobody asked about is left out, and the app shows it as "not asked".
+- **Filters:** a strict budget and avoided notes remove perfumes. When fewer than 3 are left, the engine suggests a looser budget and checks that it brings perfumes back.
+- **Explanations** are built from the scores with templates. No LLM is involved, and nothing is trained on the 255 perfumes.
+
+**3. Serving it**
+
+```mermaid
+flowchart LR
+    U[Browser] -->|loads the app| V[Vercel: React app]
+    U -->|POST /interpret, POST /recommend| R
+    subgraph R[Render: Docker container]
+        A[FastAPI] --> E[Engine: MiniLM + rules + scoring]
+    end
 ```
 
-It runs on a **mock engine** (`web/src/api/mock.ts`) on the **real dataset** (255 perfumes,
-`data/perfumes.csv` by Valentine, copied to `web/src/data/catalogue.json` by
-`python3 scripts/build_catalogue.py`). Its "NLP" is keyword matching on the dataset's 64 accords and
-415 notes, with fake similarity scores, so the UI can be
-built before the real engine exists. To call the real API, copy `.env.example` to `.env`
-and set `VITE_USE_MOCK=false`.
+Every push to `main` runs the tests and the web build on GitHub Actions. Render and Vercel only deploy a commit once both pass. Details, measurements and the problems met on the way: [`docs/deployment.md`](docs/deployment.md).
 
-## UI
+## What was measured
 
-Stack: React 19, TypeScript, Vite, Tailwind v4, shadcn/ui (radix), Motion, recharts.
-Interaction model from Bruce Liu's "Beyond Taking Turns" demos (`docs/ui-spec.md`): the engine
-shows what it understood while you type, and asks for missing details inline instead of guessing.
-Each thing is said once, where you act on it. In the text box: underlined words explain what the
-engine understood (hover = reading + similarity), amber words and "+ budget" tokens ask for what is
-missing. The "Searching for…" line summarises, results show the outcome.
+- **Description strategy:** 3 versions, graded blind by one person on 10 test sentences (0 to 2 per perfume). Mean grades: 0.73, **0.93 (kept)** and 0.87 out of 2. Small sample: the same sentences chose the version.
+- **Season guess:** 8 of 12 indirect phrases found, 0 seasons invented, with a threshold chosen on those phrases.
+- **Speed:** about 30 ms per ranking locally, about 0.5 s online on Render's free plan.
+- **Tests:** 13 automated tests on the engine and the API, run on every push.
 
-| File | Role |
-|------|------|
-| `src/App.tsx` | The three states (typing, in between, results) and all the state |
-| `src/hooks/useInterpret.ts` | Debounced + cancellable call to `/interpret` while typing |
-| `src/components/Composer.tsx` | Text box: underlined words, hover/click popover, "+ budget" tokens (mirror div technique) |
-| `src/components/FeedforwardLine.tsx` | Read-only "Searching for …" line |
-| `src/components/ReadingMenu.tsx` | Hover card of an understood word: reading + score (read-only), remove |
-| `src/components/BlankMenu.tsx` | Popover of an open question ("What kind of fresh?") |
-| `src/components/EngineDetails.tsx` | Same readings as a list: keyboard/touch access, all scores at once |
-| `src/questionnaire/` | Questionnaire data + the Refine panel |
-| `src/results/Results.tsx` | Top 3 cards, Sharpen panel, radar |
-| `src/api/` | API client + mock engine |
+## Stack
 
-## UI status
+| Part | Tools |
+|---|---|
+| Engine | Python, sentence-transformers (all-MiniLM-L6-v2), NumPy, pandas |
+| API | FastAPI, pydantic, Docker (CPU-only PyTorch) |
+| App | React 19, TypeScript, Vite, Tailwind CSS, shadcn/ui, Motion, Recharts |
+| Hosting and CI | Render, Vercel, GitHub Actions |
 
-- [x] Questionnaire: open text, multiple choice, single choice, Likert 1 to 5, guided yes/no, budget
-- [x] Answers saved in the browser and exportable as JSON
-- [x] Feedforward: "Searching for…" line, underlined words with a read-only hover card (reading, similarity)
-- [x] Vague words flagged and clarified inline, missing details as blanks
-- [x] Top 3 cards with explanation, matched notes and per-category bars
-- [x] Sharpen panel: filling a blank re-ranks in place
-- [x] Searches run only on request: typing after a search goes back to the start layout (text kept),
-  Refine changes show "Update results", "New search" empties everything
-- [x] Radar chart of the breakdown
-- [ ] Switch to the real API (`api/` + `engine/`)
+## Repository
+
+| Folder | What |
+|---|---|
+| `engine/` | The engine (`perfume_engine.py`), its notebooks, evaluation files and tests |
+| `api/` | FastAPI server around the engine, and its tests |
+| `web/` | The React app. `src/api/mock.ts` is a simpler offline engine used as a fallback |
+| `data/` | The reference dataset and the notebook that builds it |
+| `docs/` | API contract, deployment, UI notes |
+
+## Run it locally
+
+```bash
+# API, from the repo root (Python 3.12)
+python -m venv .venv && source .venv/bin/activate
+pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install -r requirements.txt
+uvicorn api.main:app --port 8000          # docs at http://localhost:8000/docs
+
+# App, in another terminal
+cd web && npm ci
+echo "VITE_USE_MOCK=false" > .env.local    # use the local API instead of the offline engine
+npm run dev                                # http://localhost:5173
+
+# Tests
+python -m pytest engine/tests api/tests -q
+```
+
+Or the API with Docker: `docker build -t perfume-api . && docker run -p 8000:8000 perfume-api`.
+
+## Team and credits
+
+- **Adam Jouini** ([@adam2504](https://github.com/adam2504))
+- **Valentine Mellone** ([@valentinemellone04](https://github.com/valentinemellone04)): the reference dataset, the US price survey and the first questionnaire
+- **Marwan** ([@Marwan-bkr](https://github.com/Marwan-bkr))
+
+**Data:** perfume descriptions, accords and notes from the Hugging Face dataset [MrBob23/perfume-description](https://huggingface.co/datasets/MrBob23/perfume-description), scraped from Fragrantica, licence CC-BY-4.0. Prices collected by Valentine. Details in [`data/README.md`](data/README.md).
+
+**Interface ideas:** showing what the AI understood while you type comes from Bruce Liu's "Beyond Taking Turns" interaction demos (see `docs/feedforward-study.md`).
+
+## Licence
+
+Code: [MIT](LICENSE). Data: CC-BY-4.0, from the source above.
