@@ -45,6 +45,7 @@ export default function App() {
   useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(answers)), [answers])
 
   const [removed, setRemoved] = useState<string[]>([]) // reading ids removed from the search
+  const [linkedId, setLinkedId] = useState<string | null>(null) // row hovered above the box (its word is tinted)
   const [active, setActive] = useState<Active>(null) // word/token whose popover is open
   const [refineOpen, setRefineOpen] = useState(false)
   const [detailsOpen, setDetailsOpen] = useState(false)
@@ -298,14 +299,16 @@ export default function App() {
     }, 0)
   }
 
-  // One-time hint on the underlined words (Design screen 10): shown the first time a reading
-  // appears, gone for good after "Got it" or once any card has opened.
+  // Hint box on the underlined words (Design screens 10 and 13), in place of the grey line: shown
+  // while readings exist, until "Got it" or a card opened on purpose (click or keyboard), then the
+  // grey line comes back. A hover does not count: the mouse often crosses a word by chance.
+  // It comes back on the next visit (sessionStorage).
   const [hintDone, setHintDone] = useState(hintSeen)
   const dismissHint = () => {
     markHintSeen()
     setHintDone(true)
   }
-  if (active && !hintDone) dismissHint()
+  if (active?.pinned && !hintDone) dismissHint()
   const showHint = !hintDone && !showResults && interp.chips.some((c) => c.span)
 
   const hasText = answers.description.trim().length >= 12
@@ -338,6 +341,7 @@ export default function App() {
       refineOpen={refineOpen}
       onToggleRefine={() => setRefineOpen((o) => !o)}
       compact={showResults}
+      linkedId={linkedId}
       onExpand={() => {
         backToStart()
         // Back in the full box: cursor at the end of the text, ready to type.
@@ -399,9 +403,11 @@ export default function App() {
                 ) : (
                 // Waiting > 1 s for a new reading: dim the lines, they may be out of date.
                 <div className={cn('transition-opacity duration-150', interp.slow && !interp.ready && 'opacity-70')}>
-                {/* Feedforward (Design screen 8): decision lines above the box replace "Searching for...". */}
-                {interp.chips.some((c) => c.decision || c.type === 'budget') ? (
-                  <DecisionList chips={interp.chips} removed={removed} onOpen={(id) => setActive({ id, pinned: true })} />
+                {/* Feedforward (Design screens 8 and 10): one line per kind of reading above the box,
+                    in place of "Searching for...". */}
+                {interp.chips.some((c) => c.span) ? (
+                  <DecisionList chips={interp.chips} removed={removed} onOpen={(id) => setActive({ id, pinned: true })}
+                    activeId={active?.id ?? null} onHover={setLinkedId} />
                 ) : (
                   <FeedforwardLine
                     reading={interp.reading}
@@ -428,7 +434,14 @@ export default function App() {
                 </>
               )}
               {!showResults && unreadable && <UnreadableLine />}
-              {showHint && <ReadingsHint onDismiss={dismissHint} />}
+              {showHint && !unreadable && (
+                <ReadingsHint onDismiss={dismissHint} details={
+                  <Button variant="link" size="xs" className="h-auto px-0 text-xs text-background/70 hover:text-background"
+                    aria-expanded={detailsOpen} onClick={() => setDetailsOpen((o) => !o)}>
+                    {detailsOpen ? 'Hide details' : 'Engine details'}
+                  </Button>
+                } />
+              )}
               {!showResults && !unreadable && !showHint && interp.chips.length + interp.blanks.length > 0 && (
                 <div className="flex flex-wrap items-baseline gap-x-2 px-2 text-xs text-muted-foreground">
                   <span>Underlined words are what the engine understood. Hover one to see how it was read and its similarity score.</span>

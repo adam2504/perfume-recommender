@@ -2,10 +2,11 @@
 // - example sentences under the empty box: one click fills it, so the underlines, the questions
 //   and the "+ detail" tokens show up at once, before any search
 // - the English-only line, said before the user types rather than after a miss
-// - a one-time hint on the underlined words, gone for good after "Got it" or the first card opened
+// - the hint box on the underlined words (replaces the grey line), until "Got it" or a word opened
 
 import { CornerDownLeft, Globe, Info } from 'lucide-react'
 import { motion } from 'motion/react'
+import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { EXAMPLES } from '@/lib/firstVisit'
 
@@ -40,13 +41,14 @@ export function EnglishOnlyLine() {
   )
 }
 
-/** Shown once, the first time a reading appears. It never delays Enter. */
-export function ReadingsHint({ onDismiss }: { onDismiss: () => void }) {
+/** Black hint box under the box while readings exist. It never delays Enter. */
+export function ReadingsHint({ onDismiss, details }: { onDismiss: () => void; details?: ReactNode }) {
   return (
     <motion.div role="status" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }}
       className="flex w-fit items-center gap-3 rounded-xl bg-foreground py-2 pr-2 pl-3.5 text-sm text-background">
       <Info className="size-4 shrink-0" aria-hidden />
       <span>Underlined words can be adjusted. Hover or tap one.</span>
+      {details}
       <Button size="xs" variant="secondary" className="rounded-lg" onClick={onDismiss}>Got it</Button>
     </motion.div>
   )

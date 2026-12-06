@@ -61,6 +61,8 @@ interface Props {
   loading: boolean
   refineOpen: boolean
   onToggleRefine: () => void
+  /** Reading whose row is hovered in the list above the box: its word is tinted (Design screen 13). */
+  linkedId?: string | null
   /** Results mode: the box becomes a slim one-line bar. Clicking it calls onExpand. */
   compact?: boolean
   onExpand?: () => void
@@ -270,7 +272,7 @@ export function Composer(props: Props) {
         {/* Mirror: the visible text + decorations. Hidden from screen readers (the textarea has the text,
             and "Engine details" lists the readings). */}
         <div ref={mirrorRef} aria-hidden className={cn(TEXT, 'pointer-events-none min-h-14 text-foreground')}>
-          {renderMirror(value, wordChips, wordBlanks, removed, active?.id ?? (kbOn ? kbId : null))}
+          {renderMirror(value, wordChips, wordBlanks, removed, active?.id ?? (kbOn ? kbId : null), props.linkedId ?? null)}
           {tokens.map((b) => (
             // Type 3, "ghost" style: dashed outline + "+" icon, no fill (Design).
             <span
@@ -335,7 +337,7 @@ export function Composer(props: Props) {
               <ArrowDown className="size-3" aria-hidden />
               <span className="sr-only">Down arrow</span>
             </kbd>
-            {kbOn ? 'Enter opens it, Esc goes back' : 'to review the readings'}
+            {kbOn ? 'Enter opens it, Esc goes back' : `to review the ${navIds.length === 1 ? 'reading' : `${navIds.length} readings`}`}
           </span>
         )}
         <Button
@@ -401,7 +403,7 @@ const isAsk = (id: string | null) => !!id && (id.startsWith('clarify:') || id.st
  * Split the text into plain parts and decorated parts.
  * Blanks win over chips when ranges overlap (a word that needs a detail matters more).
  */
-function renderMirror(text: string, chips: Chip[], blanks: Blank[], removed: string[], activeId: string | null): ReactNode[] {
+function renderMirror(text: string, chips: Chip[], blanks: Blank[], removed: string[], activeId: string | null, linkedId: string | null): ReactNode[] {
   type Range = { span: [number, number]; id: string; blank?: Blank; chip?: Chip }
   const ranges: Range[] = [
     ...blanks.map((b): Range => ({ span: b.span!, id: b.id, blank: b })),
@@ -423,7 +425,9 @@ function renderMirror(text: string, chips: Chip[], blanks: Blank[], removed: str
     const word = text.slice(start, end)
     const isActive = activeId === r.id
     // box-shadow instead of padding: highlights must not change the text layout.
-    const activeBg = isActive && 'rounded-sm bg-accent shadow-[0_0_0_3px_var(--accent)]'
+    const activeBg = isActive ? 'rounded-sm bg-accent shadow-[0_0_0_3px_var(--accent)]'
+      // Its row is hovered above the box: the same warm tint as the row, so the eye links them.
+      : linkedId === r.id ? 'rounded-sm bg-brand-muted shadow-[0_0_0_3px_var(--brand-muted)]' : null
 
     if (r.blank) {
       out.push(
@@ -443,7 +447,7 @@ function renderMirror(text: string, chips: Chip[], blanks: Blank[], removed: str
           data-id={r.id}
           className={cn(
             // New readings fade their underline in. Readings that stay keep their element (key = id), so they don't blink.
-            'decoration-2 underline-offset-4 motion-safe:animate-[underline-in_150ms_ease-out]',
+            'decoration-2 underline-offset-4 transition-[background-color,box-shadow] duration-150 motion-safe:animate-[underline-in_150ms_ease-out]',
             isRemoved
               ? 'text-muted-foreground line-through decoration-muted-foreground/70'
               : r.chip!.type === 'avoid'

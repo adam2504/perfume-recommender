@@ -6,6 +6,7 @@ export const EXAMPLES = [
   'Light everyday scent for the office, under $80',
 ]
 
+// The hint box comes back on each new visit (sessionStorage), until "Got it" or a word opened on purpose.
 const HINT_KEY = 'perfume.hint.readings'
-export const hintSeen = () => localStorage.getItem(HINT_KEY) === 'seen'
-export const markHintSeen = () => localStorage.setItem(HINT_KEY, 'seen')
+export const hintSeen = () => sessionStorage.getItem(HINT_KEY) === 'seen'
+export const markHintSeen = () => sessionStorage.setItem(HINT_KEY, 'seen')

@@ -91,7 +91,7 @@ Not required: clustering (optional in the brief, a "could" for later), the gener
 
 | # | Item | Source |
 |---|---|---|
-| U1 | [x] **Users who type and press Enter at once** (D7): 3 example sentences on the empty screen, a "What I assumed" row under "Your top 3" (replaces "Sharpen these results"), a one-time hint, ↓ to reach the readings (Enter opens a card, Esc goes back). Checked on the local app, live and offline engines. Not done: Tab into the readings (it would break the normal Tab order), a phone layout check | `ui` |
+| U1 | [x] **Users who type and press Enter at once** (D7): 3 example sentences on the empty screen, a "What I assumed" row under "Your top 3" (replaces "Sharpen these results"), a one-time hint, ↓ to reach the readings (Enter opens a card, Esc goes back). Then reworked after Adam's review (Design screen 13): one row per reading above the box (not only the budget), the whole row tinted on hover and linked to its word, "↓ to review the N readings", and the black hint box in place of the grey line on each visit. Checked on the local app, live and offline engines. Not done: Tab into the readings (it would break the normal Tab order), a phone layout check | `ui` |
 | U2 | [x] Leftover wording from the dropped "Leaving Blanks" idea: "Open blanks stay editable" and the "Fill a blank" panel are gone | `ui` |
 | U3 | [ ] The three cards end with the same sentence ("Loved in summer. No strong sweet."). Lead with what differs | `ui` |
 | U4 | [ ] Two main buttons on the in-between screen (the arrow and "Show top 3 now") | `ui` |
