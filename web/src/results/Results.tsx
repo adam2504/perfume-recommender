@@ -12,6 +12,7 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
 import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
+import { EXAMPLES } from '@/lib/firstVisit'
 import { TIER_PRICE } from '@/lib/fuzzy'
 import { cn } from '@/lib/utils'
 import type { Adjustment, Recommendation, RecommendResponse, Relaxation, ScoreBreakdown } from '@/types'
@@ -86,9 +87,13 @@ interface Props {
   readingDetails?: ReactNode
   /** Fewer than 3 results: loosen a limit (rewrites the sentence, then searches again). */
   onRelax: (r: Relaxation) => void
+  /** Nothing understood: rank the closest perfumes anyway (contract v4.12). */
+  onAnyway: () => void
+  /** Nothing understood: search with an example sentence instead. */
+  onExample: (sentence: string) => void
 }
 
-export function Results({ data, loading, assumed, onNewSearch, readingDetails, onRelax }: Props) {
+export function Results({ data, loading, assumed, onNewSearch, readingDetails, onRelax, onAnyway, onExample }: Props) {
   // When the results first arrive, move the focus to the title so screen readers announce it.
   const titleRef = useRef<HTMLHeadingElement>(null)
   const hasData = data != null
@@ -118,7 +123,9 @@ export function Results({ data, loading, assumed, onNewSearch, readingDetails, o
 
   const [first, ...others] = data.results
   const n = data.results.length
-  const title = n >= 3 ? 'Your top 3' : n === 0 ? 'No perfume fits all of that.' : `Only ${n} perfume${n > 1 ? 's' : ''} fit${n > 1 ? '' : 's'}.`
+  const lost = data.notUnderstood ?? null
+  const title = lost ? LOST_TITLE[lost]
+    : n >= 3 ? 'Your top 3' : n === 0 ? 'No perfume fits all of that.' : `Only ${n} perfume${n > 1 ? 's' : ''} fit${n > 1 ? '' : 's'}.`
 
   return (
     // While re-ranking, keep the old cards visible but dimmed (no flash of empty content).
@@ -143,7 +150,9 @@ export function Results({ data, loading, assumed, onNewSearch, readingDetails, o
         </motion.div>
       )}
 
-      {n < 3 && <RelaxPanel shown={n} relaxations={data.relaxations ?? []} onRelax={onRelax} disabled={loading} />}
+      {lost && <NotUnderstoodPanel reason={lost} onAnyway={onAnyway} onExample={onExample} disabled={loading} />}
+
+      {!lost && n < 3 && <RelaxPanel shown={n} relaxations={data.relaxations ?? []} onRelax={onRelax} disabled={loading} />}
 
       {first && (
         // #1 is the hero (left, two rows tall), #2 and #3 are stacked on the right.
@@ -172,6 +181,42 @@ export function Results({ data, loading, assumed, onNewSearch, readingDetails, o
         {readingDetails}
       </motion.div>
     </section>
+  )
+}
+
+type Lost = NonNullable<RecommendResponse['notUnderstood']>
+const LOST_TITLE: Record<Lost, string> = {
+  unreadable: "I couldn't tell what you're looking for.",
+  onlyLimits: "I know what to avoid, but not what you'd like.",
+}
+const LOST_WHY: Record<Lost, string> = {
+  unreadable: 'None of your words reads as a scent, a season, an occasion or a mood, and your sentence is not close to any perfume description. Showing a top 3 would mean guessing.',
+  onlyLimits: 'Your sentence only says what to leave out (or a budget). Every perfume without it would tie, so a top 3 would be a guess. Add what you like, for example "something fresh for summer".',
+}
+
+/**
+ * Nothing understood (B1 and B2): the engine ranks nothing rather than a confident top 3 for "asdf"
+ * or "I hate vanilla". Says why, offers example sentences, and the closest perfumes on request.
+ */
+function NotUnderstoodPanel({ reason, onAnyway, onExample, disabled }:
+  { reason: Lost; onAnyway: () => void; onExample: (s: string) => void; disabled: boolean }) {
+  return (
+    <div role="status" className="flex flex-col gap-3 rounded-xl border border-dashed px-4 py-3">
+      <p className="text-sm text-muted-foreground">{LOST_WHY[reason]}</p>
+      <p className="text-sm text-muted-foreground">Try one of these:</p>
+      <div className="flex flex-wrap gap-2">
+        {EXAMPLES.map((s) => (
+          <Button key={s} size="sm" variant="outline" className="rounded-full" disabled={disabled} onClick={() => onExample(s)}>
+            {s}
+          </Button>
+        ))}
+      </div>
+      <div>
+        <Button size="sm" variant="ghost" className="rounded-full text-muted-foreground" disabled={disabled} onClick={onAnyway}>
+          Show the closest anyway
+        </Button>
+      </div>
+    </div>
   )
 }
 

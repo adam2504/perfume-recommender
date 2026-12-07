@@ -8,6 +8,7 @@ import { budgetFactor, budgetMembership, findBudgets, LEVEL_PHRASE, LEVEL_TOLERA
 import { NICE_BEFORE } from '@/lib/importance'
 import { findIntensity, INTENSITY, intensityPhrase, levelFit, likertToLevel, LONGEVITY, type Range } from '@/lib/levels'
 import { BUDGET_OPTIONS, FAMILY_INFO, OCCASION_INFO, SEASONS } from '@/lib/vocab'
+import { isRemoved } from '@/lib/readings'
 import type {
   Adjustment,
   Answers,
@@ -358,7 +359,7 @@ export async function mockInterpret({ text, answers, removed }: InterpretRequest
   }
 
   chips.sort((a, b) => a.span![0] - b.span![0])
-  const kept = chips.filter((c) => !removed.includes(c.id))
+  const kept = chips.filter((c) => !isRemoved(c.id, removed))
 
   // 6. Missing context -> field blanks ("+ budget" tokens). Only once the text says something.
   if (text.trim().length >= 12) {
@@ -448,6 +449,24 @@ export async function mockRecommend(req: RecommendRequest): Promise<RecommendRes
   const familyOf = (accord: string) => cat.vocab.accords[accord] ?? null
   const wantedFamilies = new Set([...p.families, ...[...p.accords].map(familyOf).filter((f): f is string => !!f)])
   const textTokens = new Set(tokens(a.description))
+
+  // Nothing to rank (contract v4.12, B1 and B2): same rule as the engine, with "shares a word with a
+  // description" in place of its cosine. "Show the closest anyway" (req.anyway) ranks regardless.
+  const wish = p.accords.size || p.notes.size || p.families.size || p.seasons.length || p.occasion || p.intensity ||
+    a.emotions.length || a.emotionText.trim() || a.referencePerfume.trim()
+  // Words read as a limit ("hate vanilla", "under $100") are not a wish, so they do not count here.
+  let rest = a.description
+  for (const c of req.chips.kept) if (c.span && ['avoid', 'budget', 'audience'].includes(c.type)) {
+    const [start, end] = c.span
+    rest = rest.slice(0, start) + ' '.repeat(end - start) + rest.slice(end)
+  }
+  const wishWords = tokens(rest)
+  const close = cat.perfumes.some((x) => tokens(x.description).some((t) => wishWords.includes(t)))
+  if (!req.anyway && !wish && !close) {
+    const notUnderstood = p.avoid.size || p.budget != null || p.gender ? 'onlyLimits' as const : 'unreadable' as const
+    return { profileSummary: `Searched for: ${buildReading(req.chips.kept, a)}.`, results: [], blanks: [],
+      catalogueSize: cat.perfumes.length, relaxations: [], weights: WEIGHTS, notUnderstood }
+  }
 
   // Budget as a fuzzy set (lib/fuzzy.ts): membership 1 inside, 0 outside, in between for a soft
   // budget a bit exceeded. Perfumes without an exact price use their tier's typical price.
@@ -541,7 +560,7 @@ export async function mockRecommend(req: RecommendRequest): Promise<RecommendRes
   if (!p.seasons.length) blanks.push({ id: 'field:seasons', span: null, word: null, ...FIELD_BLANKS.seasons })
 
   return { profileSummary: `Searched for: ${buildReading(req.chips.kept, a)}.`, results: scored, blanks,
-    catalogueSize: cat.perfumes.length, relaxations: [], weights: WEIGHTS } // the offline demo does not suggest relaxations
+    catalogueSize: cat.perfumes.length, relaxations: [], weights: WEIGHTS, notUnderstood: null } // the offline demo does not suggest relaxations
 }
 
 /** Family -> adjective for the explanation sentence ("a floral scent"). */

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { TYPE_LABEL } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import type { Blank, Chip } from '@/types'
+import { isRemoved } from '@/lib/readings'
 
 interface Props {
   chips: Chip[]
@@ -33,11 +34,11 @@ export function EngineDetails({ chips, removed, blanks, onOpen }: Props) {
         </li>
       ))}
       {chips.map((c) => {
-        const isRemoved = removed.includes(c.id)
+        const off = isRemoved(c.id, removed)
         return (
           <li key={c.id} className="flex items-center gap-3 px-2 py-1">
             <span className="w-28 shrink-0 text-xs text-muted-foreground uppercase">{TYPE_LABEL[c.type]}</span>
-            <span className={cn('flex-1', isRemoved && 'text-muted-foreground line-through')}>
+            <span className={cn('flex-1', off && 'text-muted-foreground line-through')}>
               {c.label}
               {c.word && <span className="text-muted-foreground"> · from “{c.word}”</span>}
             </span>
@@ -46,7 +47,7 @@ export function EngineDetails({ chips, removed, blanks, onOpen }: Props) {
             </span>
             {c.span && onOpen && (
               <Button variant="ghost" size="sm" onClick={() => onOpen(c.id)}>
-                {isRemoved ? 'Add back' : 'Show'}
+                {off ? 'Add back' : 'Show'}
               </Button>
             )}
           </li>

@@ -10,7 +10,7 @@ import { useState } from 'react'
 import { ReadingCard, type ReadingActions } from '@/components/ReadingCard'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { STATE_LABEL } from '@/lib/labels'
-import { budgetValue, onItsWord, rowLabel, wordReadings } from '@/lib/readings'
+import { baseId, budgetValue, isRemoved, onItsWord, rowLabel, wordReadings } from '@/lib/readings'
 import { cn } from '@/lib/utils'
 import type { Blank, Chip } from '@/types'
 
@@ -36,15 +36,16 @@ export function AssumedRow({ text, chips, blanks, removed, disabled, ...actions 
   const seen = new Set<string>()
   const tokens: Token[] = []
   for (const c of wordReadings(text, chips)) {
-    if (seen.has(c.id)) continue
-    seen.add(c.id)
+    // Repeats have their own id ("season:spring:2", contract v4.6) but say the same thing: shown once.
+    if (seen.has(baseId(c.id))) continue
+    seen.add(baseId(c.id))
     tokens.push({ kind: 'chip', id: c.id, chip: c, at: c.span![0] })
   }
   // Readings with no word in the text: the season the engine guessed from the whole sentence
   // ("when it's hot during july" -> summer). They go after the words, before the missing details.
   for (const c of chips) {
-    if (c.span || c.type === 'budget' || seen.has(c.id)) continue
-    seen.add(c.id)
+    if (c.span || c.type === 'budget' || seen.has(baseId(c.id))) continue
+    seen.add(baseId(c.id))
     tokens.push({ kind: 'chip', id: c.id, chip: c, at: text.length })
   }
   for (const b of blanks) {
@@ -64,7 +65,7 @@ export function AssumedRow({ text, chips, blanks, removed, disabled, ...actions 
           <li key={t.id}>
             <Popover open={openId === t.id} onOpenChange={(o) => setOpenId(o ? t.id : null)}>
               <PopoverTrigger asChild disabled={disabled}>
-                {t.kind === 'chip' ? <ChipToken chip={t.chip} removed={removed.includes(t.id)} /> : <BlankToken blank={t.blank} />}
+                {t.kind === 'chip' ? <ChipToken chip={t.chip} removed={isRemoved(t.id, removed)} /> : <BlankToken blank={t.blank} />}
               </PopoverTrigger>
               <PopoverContent align="start" sideOffset={8}
                 className={cn(t.kind === 'chip' && t.chip.type === 'budget' ? 'w-80' : 'w-auto max-w-sm rounded-2xl p-3.5')}>

@@ -110,12 +110,21 @@ git push to main
 
 | | Local (laptop) | Online (Render free plan) |
 |---|---|---|
-| Server ready after start | about 4 s | 1 to 3 min after sleeping (estimated from our 0.1 CPU test. Render itself says "50 seconds or more") |
+| Server ready after start | about 4 s | **82 s** after sleeping (measured on 7 Dec, see "Cold start" below) |
 | `/interpret` | 10 to 150 ms | about 0.45 to 0.70 s |
 | `/recommend` | about 30 ms | about 0.45 to 0.55 s |
 | Memory | | about 400 MB of 512 |
 
 Online times include the trip across the internet. Results are identical locally and online.
+
+**Cold start, measured (7 Dec 2026).** Nobody called the server for 18 minutes (the free plan sleeps
+after 15), then one request to `/health`:
+- `/health` answered after **82 s** (200)
+- the next `/recommend` took **0.41 s**, the normal speed
+
+One measurement, so take it as "about a minute and a half", not an exact figure. Most of the wait is
+Render starting the container and the API loading the SBERT model. For the demo: open the site
+5 minutes early and run one search (`docs/demo-script.md`).
 
 ## 7. Difficulties, and how we solved them
 
@@ -130,7 +139,7 @@ Online times include the trip across the internet. Results are identical locally
 
 ## 8. Limits, and what we'd do with more time or budget
 
-- **Cold start:** on the free plan, the first visitor after a pause waits about a minute. Fixes:
+- **Cold start:** on the free plan, the first visitor after a pause waits about a minute and a half (82 s measured). Fixes:
   - a paid plan that doesn't sleep
   - a scheduled ping every 10 minutes
   - done in the app: the page wakes the server as soon as it loads, says "Waking up the engine…" after 3 s, and offers an offline demo if the server never answers

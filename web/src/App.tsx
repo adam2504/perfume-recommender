@@ -28,6 +28,7 @@ import { EMPTY_ANSWERS } from '@/questionnaire/questions'
 import { RefinePanel } from '@/questionnaire/RefinePanel'
 import { Results } from '@/results/Results'
 import type { Answers, Blank, BlankOption, Chip, RecommendResponse, Relaxation } from '@/types'
+import { isRemoved } from '@/lib/readings'
 
 // Transition tokens (values from transitions.dev: "panel reveal" ease and durations).
 const EASE = [0.22, 1, 0.36, 1] as const
@@ -60,7 +61,7 @@ export default function App() {
 
   // 2. Feedforward: what the engine understood so far (debounced while typing).
   const interp = useInterpret(answers, removed, engine.offline)
-  const kept = interp.chips.filter((c) => !removed.includes(c.id))
+  const kept = interp.chips.filter((c) => !isRemoved(c.id, removed))
 
   const update = <K extends keyof Answers>(key: K, value: Answers[K]) =>
     setAnswers((prev) => ({ ...prev, [key]: value }))
@@ -188,7 +189,11 @@ export default function App() {
   const lastRun = useRef(0)
   const [searchedKey, setSearchedKey] = useState<string | null>(null) // input of the shown results
 
-  function requestSearch() {
+  // "Show the closest anyway" (B1 and B2): one search that ranks even when nothing was understood.
+  // Any other search clears it, so a new sentence gets the check again.
+  const anyway = useRef(false)
+  function requestSearch(force = false) {
+    anyway.current = force
     if (answers.description.trim().length < 3) return
     setShowResults(true)
     setSearchId((n) => n + 1)
@@ -212,7 +217,7 @@ export default function App() {
       setError(null)
       try {
         const [res] = await Promise.all([
-          recommend({ answers, chips: { kept: interp.ready ? kept : [], removed } }, ctrl.signal),
+          recommend({ answers, chips: { kept: interp.ready ? kept : [], removed }, anyway: anyway.current }, ctrl.signal),
           new Promise((r) => setTimeout(r, minWait)),
         ])
         if (!ctrl.signal.aborted) {
@@ -336,7 +341,7 @@ export default function App() {
       onBudget={(v) => setSynced('budgetMax', v)}
       onDecide={decide}
       onImportance={setImportance}
-      onSubmit={requestSearch}
+      onSubmit={() => requestSearch()}
       loading={loading}
       refineOpen={refineOpen}
       onToggleRefine={() => setRefineOpen((o) => !o)}
@@ -475,14 +480,14 @@ export default function App() {
                 <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={FADE_OUT}
                   className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-3 px-1">
                   {/* Never block the user: they can search with blanks still open. */}
-                  <Button className="rounded-full" onClick={requestSearch}>Show top 3 now</Button>
+                  <Button className="rounded-full" onClick={() => requestSearch()}>Show top 3 now</Button>
                   <span className="text-xs text-muted-foreground">Open details stay editable on the results screen.</span>
                 </motion.div>
               )}
             </AnimatePresence>
 
             {/* Search failed: calm banner with Try again / offline demo, above any older results. */}
-            {error && showResults && !loading && <EngineDownBanner onRetry={requestSearch} onOffline={switchToOfflineDemo} />}
+            {error && showResults && !loading && <EngineDownBanner onRetry={() => requestSearch()} onOffline={switchToOfflineDemo} />}
 
             {/* After a search, Refine changes or removed words do not re-run it: say so, let the user choose.
                 (Typing in the box goes back to the start instead, see backToStart.) */}
@@ -491,7 +496,7 @@ export default function App() {
                 <motion.div role="status" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
                   className="-mt-2 flex flex-wrap items-center gap-3 px-2 text-sm text-muted-foreground">
                   <span>Your search changed. The results below are for the previous one.</span>
-                  <Button size="sm" className="rounded-full" onClick={requestSearch}>Update results</Button>
+                  <Button size="sm" className="rounded-full" onClick={() => requestSearch()}>Update results</Button>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -511,6 +516,8 @@ export default function App() {
                     data={result}
                     loading={loading}
                     onRelax={relax}
+                    onAnyway={() => requestSearch(true)}
+                    onExample={(s) => { pickExample(s); requestSearch() }}
                     // "What I assumed" (Design screen 11): every choice in it is an explicit request,
                     // so it changes the sentence or the answers, then re-ranks in place.
                     assumed={

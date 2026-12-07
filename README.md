@@ -5,7 +5,7 @@
 Describe the perfume you want in your own words, for example *"a fresh citrus perfume for summer, not too sweet, around $120"*. A semantic engine reads the sentence, shows what it understood while you type, and returns the 3 closest perfumes out of 255, each with its scores and a written explanation.
 
 **Live demo:** https://perfume-recommender-jade.vercel.app
-(the free server sleeps after 15 idle minutes, so the first search can take about a minute)
+(the free server sleeps after 15 idle minutes, so the first search can take about a minute and a half)
 
 **English only:** the sentence model and the word lists are English, so describe the perfume in English. A French sentence gets an unreliable top 3.
 

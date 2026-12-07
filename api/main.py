@@ -2,6 +2,7 @@ import logging
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,38 +21,47 @@ for handler in [logging.StreamHandler(), logging.FileHandler(LOG_DIR / "api.log"
     handler.setFormatter(formatter)
     logger.addHandler(handler)
 
+# Length limits (the API is public, so a huge text must not reach the model). Same limits as the app's inputs.
+# The model reads about 256 tokens (roughly 1,000 characters), so a longer sentence would be cut anyway.
+MAX_TEXT = 1000     # the description sentence
+MAX_ANSWER = 300    # each free-text answer of the questionnaire
+MAX_ITEMS = 100     # each list (notes, seasons, removed readings...)
+Word = Annotated[str, Field(max_length=100)]        # one value: a note, a season, an id
+Answer = Annotated[str, Field(max_length=MAX_ANSWER)]
+
 class Answers(BaseModel):
-    description: str = Field(min_length=1)
-    familyPrefs: dict[str, str] = {}
-    notesLiked: list[str] = []
-    notesAvoided: list[str] = []
-    emotions: list[str] = []
-    seasons: list[str] = []
-    gender: str | None = None
-    occasion: str | None = None
+    description: str = Field(min_length=1, max_length=MAX_TEXT)
+    familyPrefs: dict[Word, Word] = Field(default={}, max_length=MAX_ITEMS)
+    notesLiked: list[Word] = Field(default=[], max_length=MAX_ITEMS)
+    notesAvoided: list[Word] = Field(default=[], max_length=MAX_ITEMS)
+    emotions: list[Word] = Field(default=[], max_length=MAX_ITEMS)
+    seasons: list[Word] = Field(default=[], max_length=MAX_ITEMS)
+    gender: Word | None = None
+    occasion: Word | None = None
     intensity: int | None = None
     longevity: int | None = None
     budgetMax: float | None = None
     hasReference: bool | None = None
-    emotionText: str = ""
-    referencePerfume: str = ""
-    avoid: str = ""
-    clarifications: dict[str, str | None] = {}
+    emotionText: Answer = ""
+    referencePerfume: Answer = ""
+    avoid: Answer = ""
+    clarifications: dict[Word, Word | None] = Field(default={}, max_length=MAX_ITEMS)
 
 class Chips(BaseModel):
-    removed: list[str] = []   # readings the user switched off in the app. The engine re-reads the text without them
+    removed: list[Word] = Field(default=[], max_length=MAX_ITEMS)   # readings the user switched off in the app. The engine re-reads the text without them
 
 class RecommendRequest(BaseModel):
     answers: Answers
     chips: Chips = Field(default_factory=Chips)
+    anyway: bool = False   # "Show the closest anyway": rank even when nothing was understood
 
 class InterpretAnswers(Answers):          # everything from Answers...
-    description: str = ""                 # ...but description is now optional
+    description: str = Field(default="", max_length=MAX_TEXT)   # ...but description is now optional
 
 class InterpretRequest(BaseModel):
-    text: str = Field(min_length=1)
+    text: str = Field(min_length=1, max_length=MAX_TEXT)
     answers: InterpretAnswers = Field(default_factory=InterpretAnswers)
-    removed: list[str] = []
+    removed: list[Word] = Field(default=[], max_length=MAX_ITEMS)
 
 @asynccontextmanager
 async def lifespan(app):
@@ -91,7 +101,7 @@ def health():
 
 @app.post("/recommend")
 def recommend_route(request: RecommendRequest):
-    recommendation = recommend(request.answers.model_dump(), {"removed": request.chips.removed})
+    recommendation = recommend(request.answers.model_dump(), {"removed": request.chips.removed}, anyway=request.anyway)
     names = [perfume["name"] for perfume in recommendation["results"]]
     logger.info('recommend: "%s" -> %s', request.answers.description, ", ".join(names))
     return recommendation

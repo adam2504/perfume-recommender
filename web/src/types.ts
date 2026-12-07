@@ -183,6 +183,8 @@ export interface RecommendRequest {
   /** kept: used by the offline mock. The live engine re-reads the text itself and only uses
    *  `removed`, the readings the user switched off (contract v4.8). */
   chips: { kept: Chip[]; removed: string[] }
+  /** "Show the closest anyway": rank even when nothing was understood (contract v4.12). */
+  anyway?: boolean
 }
 
 /** Per-category affinity scores in [0, 1]. Drives the bars and the radar chart.
@@ -251,6 +253,12 @@ export interface RecommendResponse {
   /** Only when fewer than 3 perfumes pass the filters: limits to loosen, each checked by the engine
    *  to bring back more perfumes. Empty otherwise (contract v4.8). */
   relaxations: Relaxation[]
+  /**
+   * Why there is nothing to rank (contract v4.12): "unreadable" = nothing in the request says what the
+   * user wants ("asdf qwerty"), "onlyLimits" = only things to avoid, a budget or a gender ("I hate
+   * vanilla"). results is then empty. null otherwise.
+   */
+  notUnderstood?: 'unreadable' | 'onlyLimits' | null
   /** The engine's weights per signal (contract v4.10). Absent from older answers. */
   weights?: Record<keyof ScoreBreakdown, number>
 }

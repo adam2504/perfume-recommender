@@ -54,7 +54,7 @@ def test_embedding_readings():
 
 def test_recommend_shape_and_order():
     r = pe.recommend({"description": "a fresh citrus scent for summer"})
-    assert set(r) == {"profileSummary", "results", "blanks", "catalogueSize", "relaxations", "weights"}
+    assert set(r) == {"profileSummary", "results", "blanks", "catalogueSize", "relaxations", "weights", "notUnderstood"}
     assert r["catalogueSize"] == 255 and len(r["results"]) == 3
     scores = [x["score"] for x in r["results"]]
     assert scores == sorted(scores, reverse=True)
@@ -170,3 +170,27 @@ def test_contributions_add_up_to_the_score_before_penalties():
             factor *= adj["factor"]
         assert sum(asked.values()) * factor == pytest.approx(x["score"], abs=0.02)
     assert any(x["adjustments"] for x in r["results"])
+
+
+def test_repeated_readings_get_unique_ids_and_go_together():
+    chips = pe.interpret("for spring, for spring, a gift for her, a gift, not oud and no oud")["chips"]
+    ids = [c["id"] for c in chips]
+    assert len(ids) == len(set(ids))
+    assert {"season:spring", "season:spring:2", "gift", "gift:2", "avoid:oud", "avoid:oud:2"} <= set(ids)
+    # Switching off a reading switches off its repeats too, so the meaning really goes.
+    r = pe.recommend({"description": "a woody scent for spring, really for spring"}, {"removed": ["season:spring"]})
+    assert "spring" not in r["profileSummary"]
+
+
+def test_nothing_understood_gives_no_results_unless_asked():
+    # B1: nonsense used to get a confident top 3 (the best description is always rescaled to 1.00).
+    r = pe.recommend({"description": "asdf qwerty"})
+    assert r["notUnderstood"] == "unreadable" and r["results"] == [] and r["relaxations"] == []
+    # B2: only a negation used to give 3 perfumes scored 0 in an arbitrary order.
+    assert pe.recommend({"description": "I hate vanilla"})["notUnderstood"] == "onlyLimits"
+    # "Show the closest anyway" still ranks.
+    assert len(pe.recommend({"description": "asdf qwerty"}, anyway=True)["results"]) == 3
+    # A wish from the questionnaire is enough, and a real sentence with no reading still works.
+    assert pe.recommend({"description": "I hate vanilla", "seasons": ["summer"]})["notUnderstood"] is None
+    assert pe.recommend({"description": "a perfume for a wedding"})["notUnderstood"] is None
+    assert pe.recommend({"description": "a fresh citrus scent for summer"})["notUnderstood"] is None

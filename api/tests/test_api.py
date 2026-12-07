@@ -46,3 +46,23 @@ def test_recommend_respects_removed_readings(client):
     kept = client.post("/recommend", json=body).json()["profileSummary"]
     removed = client.post("/recommend", json={**body, "chips": {"removed": ["accord:vanilla"]}}).json()["profileSummary"]
     assert "vanilla" in kept and "vanilla" not in removed
+
+
+def test_too_long_inputs_are_refused(client):
+    # The API is public: a huge text gets 422 before it reaches the model (limits in main.py).
+    long_text = "woody " * 200   # 1,200 characters, over MAX_TEXT
+    assert client.post("/recommend", json={"answers": {"description": long_text}}).status_code == 422
+    assert client.post("/interpret", json={"text": long_text}).status_code == 422
+    too_long_answer = {"description": "something woody", "avoid": "x" * 301}
+    assert client.post("/recommend", json={"answers": too_long_answer}).status_code == 422
+    too_many = {"answers": {"description": "something woody"}, "chips": {"removed": ["a"] * 101}}
+    assert client.post("/recommend", json=too_many).status_code == 422
+    # At the limit it still works.
+    assert client.post("/recommend", json={"answers": {"description": "w" * 1000}}).status_code == 200
+
+
+def test_nonsense_gets_no_results_and_anyway_overrides_it(client):
+    body = {"answers": {"description": "asdf qwerty"}}
+    first = client.post("/recommend", json=body).json()
+    assert first["results"] == [] and first["notUnderstood"] == "unreadable"
+    assert len(client.post("/recommend", json={**body, "anyway": True}).json()["results"]) == 3

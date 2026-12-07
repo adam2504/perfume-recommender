@@ -54,6 +54,12 @@ export function wordReadings(text: string, chips: Chip[]): Chip[] {
   ]
 }
 
+/** A reading's id without its repeat number: "season:spring:2" -> "season:spring" (contract v4.6). */
+export const baseId = (id: string) => id.replace(/:\d+$/, '')
+
+/** Switched off by the user. Removing a reading removes its repeats too, as in the engine (is_removed). */
+export const isRemoved = (id: string, removed: string[]) => removed.includes(id) || removed.includes(baseId(id))
+
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /**

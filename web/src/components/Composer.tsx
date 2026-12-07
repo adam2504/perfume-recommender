@@ -21,8 +21,9 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import type { Importance } from '@/lib/importance'
-import { budgetValue, onItsWord, wordReadings } from '@/lib/readings'
+import { budgetValue, isRemoved, onItsWord, wordReadings } from '@/lib/readings'
 import type { BudgetValue } from '@/lib/textFields'
+import { MAX_TEXT } from '@/lib/limits'
 import { cn } from '@/lib/utils'
 import type { Blank, BlankOption, Chip } from '@/types'
 
@@ -293,6 +294,7 @@ export function Composer(props: Props) {
 
         <textarea
           ref={textareaRef}
+          maxLength={MAX_TEXT}
           aria-label="Describe the perfume you want"
           placeholder="Something fresh for summer, not too sweet, around $150"
           className={cn(
@@ -437,7 +439,7 @@ function renderMirror(text: string, chips: Chip[], blanks: Blank[], removed: str
         </span>,
       )
     } else {
-      const isRemoved = removed.includes(r.id)
+      const off = isRemoved(r.id, removed)
       out.push(
         <span
           key={key}
@@ -445,7 +447,7 @@ function renderMirror(text: string, chips: Chip[], blanks: Blank[], removed: str
           className={cn(
             // New readings fade their underline in. Readings that stay keep their element (key = id), so they don't blink.
             'decoration-2 underline-offset-4 transition-[background-color,box-shadow] duration-150 motion-safe:animate-[underline-in_150ms_ease-out]',
-            isRemoved
+            off
               ? 'text-muted-foreground line-through decoration-muted-foreground/70'
               : r.chip!.type === 'avoid'
                 ? 'text-destructive underline decoration-destructive/50 decoration-dotted'

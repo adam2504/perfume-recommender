@@ -17,6 +17,7 @@ import { ICONS } from '@/lib/icons'
 import { STATE_LABEL } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import type { Chip } from '@/types'
+import { isRemoved } from '@/lib/readings'
 
 interface Props {
   chips: Chip[]
@@ -47,7 +48,7 @@ const lower = (v: string | number) => String(v).toLowerCase()
 
 export function DecisionList({ chips, removed, onOpen, activeId, onHover }: Props) {
   const [allOnPhone, setAllOnPhone] = useState(false)
-  const rows = buildRows(chips.filter((c) => !removed.includes(c.id)))
+  const rows = buildRows(chips.filter((c) => !isRemoved(c.id, removed)))
   if (!rows.length) return null
   const twoCols = rows.length >= 5
   return (

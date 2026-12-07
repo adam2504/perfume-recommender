@@ -290,3 +290,16 @@ with its best guess (see `docs/feedforward-study.md`).
   (`fimgs.net`, the `image_url` column of the dataset), or `null`. The app shows it from there, the
   pictures are not copied into the repo. All 255 links answered on 7 Dec 2026.
 - The offline mock sends the same URL (`image` in `web/src/data/catalogue.json`).
+
+### v4.12: no top 3 when nothing is understood, unique ids for repeats, length limits
+- The response has `notUnderstood`: `null`, `"unreadable"` or `"onlyLimits"`. When it is not null,
+  `results` and `relaxations` are empty.
+  - `"unreadable"`: no reading and no questionnaire wish, and the sentence is far from every description
+    (best cosine under 0.45). "asdf qwerty" used to get a top 3 with the first at 1.00.
+  - `"onlyLimits"`: only things to avoid, a budget or a gender ("I hate vanilla"). Every perfume would
+    score 0.
+- The request accepts `anyway: true` ("Show the closest anyway"): rank regardless.
+- Repeated readings get unique ids, as v4.6 already said: `season:spring`, `season:spring:2`. Switching
+  off a reading (`removed`) also switches off its repeats.
+- Length limits, answered with 422: the sentence (`description`, `text`) 1,000 characters, each
+  free-text answer 300, each list 100 items of 100 characters. The app's inputs have the same limits.

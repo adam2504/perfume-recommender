@@ -49,6 +49,7 @@ WORD_THRESHOLD = 0.65     # a word close enough to an accord name counts as that
 AVOID_STRENGTH = 0.6      # an avoided accord removes perfumes where it is at least this strong
 GENDER_PENALTY = 0.7      # a perfume made for the other gender is kept, but ranked lower
 AVOID_PENALTY = 0.5       # an avoided scent that could not be removed (fewer than 3 left) halves the score
+UNDERSTOOD_COSINE = 0.45 # with no reading at all, a sentence this far from every description is not about perfume
 EMOTION_THRESHOLD = 0.33  # the feeling text must be at least this close to an emotion sentence (see EMOTION_PROTOTYPES)
 NICE_WEIGHT = 0.5         # "ideally vanilla": a nice-to-have accord or note counts half
 NICE_FAMILY = 0.75        # a nice-to-have family scales its score by 0.75
@@ -462,6 +463,12 @@ def read_avoid_text(text: str) -> set[str]:
     return found
 
 
+def is_removed(chip_id: str, removed: list[str]) -> bool:
+    """A reading switched off by the user. Removing a reading also removes its repeats:
+    "season:spring" switches off "season:spring:2" too, so the same meaning can't come back."""
+    return chip_id in removed or re.sub(r":\d+$", "", chip_id) in removed
+
+
 # ---------- POST /interpret ----------
 
 def interpret(text: str, answers: dict | None = None, removed: list[str] | None = None) -> dict:
@@ -578,7 +585,14 @@ def interpret(text: str, answers: dict | None = None, removed: list[str] | None 
                           "score": round(sim, 2), "source": "embedding", "span": None, "word": None})
 
     chips.sort(key=lambda c: c["span"][0] if c["span"] else 10**6)
-    kept = [c for c in chips if c["id"] not in removed]
+    # Unique ids (contract v4.6): a reading found twice gets ":2", ":3" in text order ("for spring, for
+    # spring" -> season:spring, season:spring:2). Accords are already numbered in step 3.
+    count: dict[str, int] = {}
+    for c in chips:
+        count[c["id"]] = count.get(c["id"], 0) + 1
+        if count[c["id"]] > 1:
+            c["id"] = f"{c['id']}:{count[c['id']]}"
+    kept = [c for c in chips if not is_removed(c["id"], removed)]
 
     # Open questions: what the search would gain from knowing (budget, occasion, season), asked only
     # once the sentence is long enough to be a real description.
@@ -823,17 +837,42 @@ def explain(i: int, p: dict, matched: list[str], signals: dict) -> str:
     return text[0].upper() + text[1:]
 
 
-def recommend(answers: dict, chips: dict | None = None, n: int = 3) -> dict:
+def not_understood(p: dict, table: pd.DataFrame) -> str | None:
+    """Why there is nothing to rank (B1, B2), or None when the request says what the user wants.
+
+    A wish is a scent, a season, an occasion, a strength, a feeling or a perfume they love, from the
+    sentence or the questionnaire, or a description that is close to at least one perfume's.
+    - "onlyLimits": only things to avoid, a budget or a gender ("I hate vanilla"). Every perfume
+      would score 0, so the order would be arbitrary.
+    - "unreadable": nothing at all ("asdf qwerty"). The best description is always rescaled to 1.00,
+      so a top 3 would look confident while being noise.
+    UNDERSTOOD_COSINE (0.45) was set on 15 nonsense and 20 real sentences: nonsense reached 0.42 at most,
+    but one real sentence ("like my grandmother's house") sits at 0.34. Hence "Show the closest anyway".
+    """
+    wish = any([p["accords"], p["notes"], p["families"], p["seasons"], p["occasion"], p["intensity"],
+                p["emotions"], p["reference"] is not None])
+    close = table["evidence_cos"].max() >= UNDERSTOOD_COSINE   # NaN (no description signal) is False
+    if wish or close:
+        return None
+    return "onlyLimits" if p["avoid"] or p["budget"] is not None or p["gender"] else "unreadable"
+
+
+def recommend(answers: dict, chips: dict | None = None, n: int = 3, anyway: bool = False) -> dict:
     """The /recommend answer: read the text (if the app sent no chips), score every perfume,
-    keep the n best that pass the filters, and explain each one."""
+    keep the n best that pass the filters, and explain each one.
+    When nothing in the request says what the user wants, no perfume is returned and
+    `notUnderstood` says why, unless `anyway` (the user asked for the closest ones regardless)."""
     eng = get_engine()
     a = {**_empty_answers(), **answers}
     chips = chips or {}
     kept = chips.get("kept")
     if kept is None:   # no chips sent: read the text ourselves
         removed = chips.get("removed", [])
-        kept = [c for c in interpret(a["description"], a, removed)["chips"] if c["id"] not in removed]
+        kept = [c for c in interpret(a["description"], a, removed)["chips"] if not is_removed(c["id"], removed)]
     table, p = score_all(a, kept)
+    reason = None if anyway else not_understood(p, table)
+    if reason:
+        table = table.iloc[0:0]   # nothing to rank: no results, no budget suggestions
     signal_cols = [c for c in table.columns if c.startswith("s_")]
     # Share of each asked signal in the weighted mean: its weight divided by the sum of the asked weights.
     total = sum(WEIGHTS[c[2:]] for c in signal_cols)
@@ -878,7 +917,8 @@ def recommend(answers: dict, chips: dict | None = None, n: int = 3) -> dict:
         blanks.append({"id": "field:seasons", "span": None, "word": None, **FIELD_BLANKS["seasons"]})
     return {"profileSummary": f"Searched for: {build_reading(kept, a)}.", "results": results,
             "blanks": blanks, "catalogueSize": eng.n, "weights": dict(WEIGHTS),
-            "relaxations": relaxations(a, kept, p, len(results)) if len(results) < n else []}
+            "relaxations": relaxations(a, kept, p, len(results)) if len(results) < n and not reason else [],
+            "notUnderstood": reason}
 
 
 def relaxations(a: dict, kept: list[dict], p: dict, shown: int) -> list[dict]:

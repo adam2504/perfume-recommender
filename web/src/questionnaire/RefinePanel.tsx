@@ -13,6 +13,7 @@ import { BudgetSlider } from './BudgetSlider'
 import { FamilyPrefs } from './FamilyPrefs'
 import type { Answers } from '@/types'
 import { STEPS, type Question } from './questions'
+import { MAX_ANSWER, MAX_TEXT } from '@/lib/limits'
 
 interface Props {
   answers: Answers
@@ -72,7 +73,8 @@ function QuestionField({ q, answers, onChange, synced }: { q: Question } & Omit<
       return (
         <Field>
           <FieldLabel htmlFor={id}>{q.title}</FieldLabel>
-          <Textarea id={id} placeholder={q.placeholder} value={value as string} onChange={(e) => set(e.target.value)} />
+          <Textarea id={id} placeholder={q.placeholder} value={value as string} maxLength={q.key === 'description' ? MAX_TEXT : MAX_ANSWER}
+            onChange={(e) => set(e.target.value)} />
           {q.help && <FieldDescription>{q.help}</FieldDescription>}
         </Field>
       )

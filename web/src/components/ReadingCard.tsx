@@ -15,6 +15,7 @@ import type { BudgetValue } from '@/lib/textFields'
 import { cn } from '@/lib/utils'
 import { BudgetSlider } from '@/questionnaire/BudgetSlider'
 import type { Blank, BlankOption, Chip } from '@/types'
+import { isRemoved } from '@/lib/readings'
 
 export interface ReadingActions {
   onBudget: (v: BudgetValue | null) => void
@@ -46,7 +47,7 @@ export function ReadingCard({ chip, blank, removed, budget, onDone, ...a }: Prop
         <div className={cn('min-w-64', chip.decision && 'mb-3 border-b pb-3')}>
           <ImportanceRow
             name={String(chip.value)}
-            value={removed.includes(chip.id) ? 'off' : chip.importance}
+            value={isRemoved(chip.id, removed) ? 'off' : chip.importance}
             onChange={(v) => a.onImportance(chip, v)}
           />
         </div>
@@ -55,7 +56,7 @@ export function ReadingCard({ chip, blank, removed, budget, onDone, ...a }: Prop
       {chip && chip.type !== 'budget' && !chip.decision && !chip.importance && (
         <ReadingMenu
           chip={chip}
-          removed={removed.includes(chip.id)}
+          removed={isRemoved(chip.id, removed)}
           onToggleRemoved={(c) => {
             a.onToggleRemoved(c)
             onDone()
