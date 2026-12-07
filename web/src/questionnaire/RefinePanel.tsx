@@ -3,7 +3,8 @@
 // Likert 1 to 5, guided yes/no with a follow-up, and a number (budget).
 // The description itself is the big text box above, so it is not repeated here.
 
-import { Download, Link2 } from 'lucide-react'
+import { Download, Link2, Upload } from 'lucide-react'
+import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
 import { Textarea } from '@/components/ui/textarea'
@@ -14,11 +15,14 @@ import { FamilyPrefs } from './FamilyPrefs'
 import type { Answers } from '@/types'
 import { STEPS, type Question } from './questions'
 import { MAX_ANSWER, MAX_TEXT } from '@/lib/limits'
+import { parseImported } from '@/lib/history'
 
 interface Props {
   answers: Answers
   onChange: <K extends keyof Answers>(key: K, value: Answers[K]) => void
   onExport: () => void
+  /** The pair of the export: answers read from a JSON file (R13). */
+  onImport: (answers: Answers) => void
   /**
    * Season, occasion and budget live in the sentence: Refine shows what was read there and
    * writes changes back into the text (see lib/textFields.ts), so the two never duplicate.
@@ -26,7 +30,15 @@ interface Props {
   synced: { values: SyncedValues; set: <K extends SyncedKey>(key: K, value: SyncedValues[K]) => void }
 }
 
-export function RefinePanel({ answers, onChange, onExport, synced }: Props) {
+export function RefinePanel({ answers, onChange, onExport, onImport, synced }: Props) {
+  const file = useRef<HTMLInputElement>(null)
+  const [importError, setImportError] = useState(false)
+  async function readFile(f: File | undefined) {
+    if (!f) return
+    const imported = parseImported(await f.text())
+    setImportError(imported == null)
+    if (imported) onImport(imported)
+  }
   return (
     <div className="flex flex-col gap-6 rounded-3xl border bg-card p-5">
       {STEPS.map((step) => {
@@ -44,10 +56,19 @@ export function RefinePanel({ answers, onChange, onExport, synced }: Props) {
         )
       })}
       {/* Brief: "store the answers in a structured format". */}
-      <Button variant="ghost" size="sm" className="self-start text-muted-foreground" onClick={onExport}>
-        <Download data-icon="inline-start" />
-        Export answers (JSON)
-      </Button>
+      <div className="flex flex-wrap items-center gap-1">
+        <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={onExport}>
+          <Download data-icon="inline-start" />
+          Export answers (JSON)
+        </Button>
+        <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => file.current?.click()}>
+          <Upload data-icon="inline-start" />
+          Import answers
+        </Button>
+        <input ref={file} type="file" accept="application/json,.json" className="hidden" aria-hidden tabIndex={-1}
+          onChange={(e) => { readFile(e.target.files?.[0]); e.target.value = '' }} />
+        {importError && <span role="alert" className="text-xs text-muted-foreground">That file isn't an answers export.</span>}
+      </div>
     </div>
   )
 }
@@ -61,7 +82,7 @@ const SyncNote = () => (
   </FieldDescription>
 )
 
-function QuestionField({ q, answers, onChange, synced }: { q: Question } & Omit<Props, 'onExport'>) {
+function QuestionField({ q, answers, onChange, synced }: { q: Question } & Omit<Props, 'onExport' | 'onImport'>) {
   const id = `q-${q.key}`
   const syncedKey = isSynced(q.key) ? q.key : null
   // Synced fields: value read from the sentence, changes written into it.

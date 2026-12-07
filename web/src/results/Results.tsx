@@ -2,7 +2,7 @@
 // Covers requirement 6 of the brief: profile summary, semantic scores, per-category scores,
 // ranked recommendations and a visualisation.
 
-import { RotateCcw } from 'lucide-react'
+import { Info, RotateCcw } from 'lucide-react'
 import { animate, AnimatePresence, motion, useMotionValue, useReducedMotion, useTransform } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart } from 'recharts'
@@ -91,9 +91,11 @@ interface Props {
   onAnyway: () => void
   /** Nothing understood: search with an example sentence instead. */
   onExample: (sentence: string) => void
+  /** The budget searched with ($ per 100 ml), null without one. For the estimated-prices note (B3). */
+  budget?: number | null
 }
 
-export function Results({ data, loading, assumed, onNewSearch, readingDetails, onRelax, onAnyway, onExample }: Props) {
+export function Results({ data, loading, assumed, onNewSearch, readingDetails, onRelax, onAnyway, onExample, budget = null }: Props) {
   // When the results first arrive, move the focus to the title so screen readers announce it.
   const titleRef = useRef<HTMLHeadingElement>(null)
   const hasData = data != null
@@ -136,6 +138,7 @@ export function Results({ data, loading, assumed, onNewSearch, readingDetails, o
         <div className="flex flex-col gap-1">
           <h2 ref={titleRef} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none">{title}</h2>
           <p className="text-sm text-muted-foreground">{data.profileSummary}</p>
+          {budget != null && <EstimateNote results={data.results} />}
         </div>
         <Button variant="ghost" size="sm" className="ml-auto rounded-full text-muted-foreground" onClick={onNewSearch}>
           <RotateCcw data-icon="inline-start" />
@@ -181,6 +184,28 @@ export function Results({ data, loading, assumed, onNewSearch, readingDetails, o
         {readingDetails}
       </motion.div>
     </section>
+  )
+}
+
+/**
+ * B3: 73 of the 255 perfumes have no exact price. The engine then checks the budget against the typical
+ * price of the perfume's tier (TIER_PRICE), so say so where the budget is, naming the perfumes concerned.
+ */
+function EstimateNote({ results }: { results: Recommendation[] }) {
+  const estimated = results.filter((r) => r.price == null && r.priceTier && TIER_PRICE[r.priceTier])
+  if (estimated.length === 0) return null
+  const names = estimated.map((r) => r.name)
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+  const one = estimated.length === 1
+  return (
+    <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+      <Info className="mt-px size-3.5 shrink-0" aria-hidden />
+      <span>
+        {list} {one ? 'has' : 'have'} no exact price in the dataset. {one ? 'Its' : 'Their'} budget check
+        uses a typical price for {one ? 'its' : 'their'} range
+        {one && ` (about $${TIER_PRICE[estimated[0].priceTier!]} for a ${estimated[0].priceTier} perfume)`}, so estimated prices count.
+      </span>
+    </p>
   )
 }
 

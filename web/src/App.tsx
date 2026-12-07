@@ -14,6 +14,7 @@ import { DecisionList } from '@/components/DecisionList'
 import { EngineDetails } from '@/components/EngineDetails'
 import { EngineDownBanner, OfflineTag, ReadingPausedLine, UnreadableLine, WakeLine } from '@/components/EngineStatus'
 import { FeedforwardLine } from '@/components/FeedforwardLine'
+import { RecentMenu } from '@/components/RecentMenu'
 import { EnglishOnlyLine, ExampleSentences, ReadingsHint } from '@/components/StartHelp'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -21,6 +22,7 @@ import { useEngine } from '@/hooks/useEngine'
 import { useInterpret } from '@/hooks/useInterpret'
 import { NICE_BEFORE, type Importance } from '@/lib/importance'
 import { hintSeen, markHintSeen } from '@/lib/firstVisit'
+import { clearHistory, loadHistory, saveSearch, type SavedSearch } from '@/lib/history'
 import { INTENSITY } from '@/lib/levels'
 import { readFields, writeField, type BudgetValue, type SyncedKey, type SyncedValues } from '@/lib/textFields'
 import { cn } from '@/lib/utils'
@@ -54,6 +56,8 @@ export default function App() {
   const [result, setResult] = useState<RecommendResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The stored profile (R13): the last 5 searches, in this browser only.
+  const [history, setHistory] = useState<SavedSearch[]>(loadHistory)
 
   // Remote engine: wake the server now, while the user starts typing (Render's free plan sleeps).
   const engine = useEngine()
@@ -223,6 +227,8 @@ export default function App() {
         if (!ctrl.signal.aborted) {
           setResult(res)
           setSearchedKey(key)
+          // Keep it in "Recent". A re-rank of the results on screen updates the latest entry.
+          if (res.results.length) setHistory(saveSearch(answers, removed, res, result != null))
         }
       } catch (e) {
         if (!ctrl.signal.aborted) setError(e instanceof Error ? e.message : 'Unknown error')
@@ -249,6 +255,26 @@ export default function App() {
     a.download = 'answers.json'
     a.click()
     URL.revokeObjectURL(a.href)
+  }
+
+  // "Recent": put a saved search back (sentence, questionnaire, switched-off readings) and run it again.
+  function openSaved(s: SavedSearch) {
+    anyway.current = false
+    setAnswers(s.answers)
+    setRemoved(s.removed)
+    setActive(null)
+    setResult(null)
+    setSearchedKey(null)
+    setError(null)
+    setShowResults(true)
+    setSearchId((n) => n + 1) // runs once the readings of the restored sentence are in
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  // "Import answers (JSON)", the pair of the export: fills the box and the questionnaire, no search yet.
+  function importAnswers(imported: Answers) {
+    setAnswers(imported)
+    setRemoved([])
   }
 
   // Engine not answering: the user chooses the offline demo (never silently, its perfumes differ).
@@ -367,6 +393,7 @@ export default function App() {
             <button type="button" onClick={reset} className="font-semibold">Perfume recommender</button>
             <span className="flex items-center gap-3 text-muted-foreground">
               {engine.offline && <OfflineTag onBack={USE_MOCK ? null : backToLive} />}
+              <RecentMenu saved={history} onOpen={openSaved} onClear={() => setHistory(clearHistory())} />
               English only
             </span>
           </header>
@@ -469,7 +496,7 @@ export default function App() {
               {/* Inside the same group, so the closed panel adds no empty gap. */}
               <Collapsible open={refineOpen && !showResults} onOpenChange={setRefineOpen}>
                 <CollapsibleContent>
-                  <RefinePanel answers={answers} onChange={update} onExport={exportAnswers}
+                  <RefinePanel answers={answers} onChange={update} onExport={exportAnswers} onImport={importAnswers}
                     synced={{ values: syncedValues, set: setSynced }} />
                 </CollapsibleContent>
               </Collapsible>
@@ -518,6 +545,7 @@ export default function App() {
                     onRelax={relax}
                     onAnyway={() => requestSearch(true)}
                     onExample={(s) => { pickExample(s); requestSearch() }}
+                    budget={syncedValues.budgetMax?.max ?? null}
                     // "What I assumed" (Design screen 11): every choice in it is an explicit request,
                     // so it changes the sentence or the answers, then re-ranks in place.
                     assumed={

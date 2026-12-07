@@ -194,3 +194,13 @@ def test_nothing_understood_gives_no_results_unless_asked():
     assert pe.recommend({"description": "I hate vanilla", "seasons": ["summer"]})["notUnderstood"] is None
     assert pe.recommend({"description": "a perfume for a wedding"})["notUnderstood"] is None
     assert pe.recommend({"description": "a fresh citrus scent for summer"})["notUnderstood"] is None
+
+
+def test_summary_and_cards_keep_the_users_words_for_what_to_avoid():
+    # B5: "not too sweet" used to become "no sweet" in the summary and "No strong sweet." on the cards.
+    r = pe.recommend({"description": "Fresh citrus for summer, not too sweet, around $120"})
+    assert "not too sweet" in r["profileSummary"] and "no sweet" not in r["profileSummary"]
+    assert all("“Not too sweet”" in x["explanation"] for x in r["results"])
+    assert not any("No strong" in x["explanation"] for x in r["results"])
+    # Words that read oddly alone ("hate vanilla") fall back to "no vanilla".
+    assert "no vanilla" in pe.recommend({"description": "a woody scent, I hate vanilla"})["profileSummary"]

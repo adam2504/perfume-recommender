@@ -662,6 +662,9 @@ def profile(kept: list[dict], a: dict) -> dict:
     return {
         "accords": accords, "notes": notes, "families": families,
         "avoid": set(values("avoid")) | set(a.get("notesAvoided") or []) | read_avoid_text(a.get("avoid") or ""),
+        # The user's own words for each scent to avoid ("not too sweet"), so the summary and the cards
+        # quote them instead of a rewording ("no sweet"). Questionnaire answers have no words: "no x".
+        "avoid_words": {c["value"]: avoid_phrase(c) for c in kept if c["type"] == "avoid"},
         "seasons": list(a.get("seasons") or []) or list(dict.fromkeys(values("season"))),
         "occasion": a.get("occasion") or (values("occasion") or [None])[0],
         "gender": a.get("gender") or next((v for v in audience if v != "gift"), None),
@@ -673,6 +676,14 @@ def profile(kept: list[dict], a: dict) -> dict:
         "budget": budget,
         "tolerance": 0.0 if a.get("budgetMax") is not None else (budget_chip or {}).get("tolerance", 0.0),
     }
+
+
+def avoid_phrase(chip: dict) -> str:
+    """How the summary says an avoided scent. The user's words when they read well on their own
+    ("not too sweet", "without vanilla", "nothing smoky"), else "no x" ("I hate vanilla" -> "no vanilla",
+    since "hate vanilla" alone would read oddly in "Searched for: a scent, hate vanilla")."""
+    w = re.sub(r"\s+", " ", (chip.get("word") or "").strip()).lower()
+    return w if re.match(r"(not|no|without|nothing|never)\b", w) else f"no {chip['value']}"
 
 
 def build_reading(kept: list[dict], a: dict) -> str:
@@ -695,7 +706,7 @@ def build_reading(kept: list[dict], a: dict) -> str:
         parts.append(f"feeling {' and '.join(p['emotions'])}")
     if p["reference"] is not None:
         parts.append(f"like {get_engine().df.loc[p['reference'], 'name']}")
-    parts += [f"no {x}" for x in sorted(p["avoid"])]
+    parts += [p["avoid_words"].get(x, f"no {x}") for x in sorted(p["avoid"])]
     return ", ".join(parts)
 
 
@@ -832,8 +843,17 @@ def explain(i: int, p: dict, matched: list[str], signals: dict) -> str:
         close = float(get_engine().reference_score(p["reference"])[i])
         if close >= 0.7:
             text += f" Close to {ref} ({close:.2f} accord similarity)."
-    if p["avoid"]:
-        text += f" No strong {' or '.join(sorted(p['avoid']))}."
+    # What to avoid, per perfume and in the user's words: absent, only a light touch, or present
+    # (kept with a penalty when avoiding it would leave fewer than 3 perfumes).
+    for v in sorted(p["avoid"]):
+        said = p["avoid_words"].get(v, f"no {v}")
+        if v in get_engine().accords:
+            strength = float(x[f"accord_{v}"])
+            how = (f"it has no {v} accord" if strength == 0 else f"{v} is only a light touch here" if strength < AVOID_STRENGTH
+                   else f"{v} is strong here, so it was ranked lower")
+        else:
+            how = f"{v} is in it, so it was ranked lower" if get_engine().note_score(v)[i] else f"no {v} in it"
+        text += f" “{said[0].upper() + said[1:]}”: {how}."
     return text[0].upper() + text[1:]
 
 

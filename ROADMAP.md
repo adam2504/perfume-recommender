@@ -48,7 +48,7 @@ The single list of what remains, so nothing gets lost. **Last updated 7 Dec 2026
 | R10 | [x] **Documentation in the notebooks:** markdown added to notebooks 01 and 03 (they had none), version B explained in 02, an outdated sentence fixed in 04 and the notebook rerun, new notebook 05 documented | brief, deliverables ("documentation intégrée aux notebooks") | read through, missing markdown added | 1 h |
 | R11 | [x] **Comment the engine's steps:** a docstring or comment for each step (read, match, score, filter, explain) and each helper, a glossary at the top | brief, deliverables ("code commenté"), `ml` | a reader follows the pipeline from the comments alone | 1 h |
 | R12 | [x] **Explain how occasion is scored:** office and every day → day votes, evening → night votes, cozy winter → winter and night. Comment at the scoring line and `docs/method.md` section 6 | brief req 2, `ml` | one paragraph and a comment at the scoring line | 30 min |
-| R13 | [ ] **"Stored" profile:** the brief asks for the user's profile to be stored. Today the current answers survive a refresh (browser storage) and can be exported as JSON, nothing more. **Proposed (6 Dec), waiting for Adam's choice:** keep the last 5 profiles in the browser (what was typed, the questionnaire, what the engine understood, the top 3) with a "Recent" menu to reopen one, and import as the pair of export. No server: nothing personal leaves the browser and it survives Render's redeploys. A server store (Firestore, behind an anonymous id) is the production path, written in the report but not built | brief req 1, `ml` | decided together, then about 1.5 h | 1.5 h |
+| R13 | [x] **"Stored" profile** ✓: the last 5 searches are kept in the browser (what was typed, the questionnaire, the readings switched off, what the engine understood, the top 3). "Recent" in the header reopens one and searches again. A re-rank updates the latest entry instead of filling the list. "Import answers" next to "Export answers (JSON)" reads an export back. No server, so nothing personal leaves the browser. The server path (Firestore behind an anonymous id) is written in `docs/deployment.md` section 8 | brief req 1, `ml` | decided together, then about 1.5 h | 1.5 h |
 
 Not required: clustering (optional in the brief, a "could" for later), the generative-AI bonuses (an LLM, a chatbot, RAG, an agent). Worth saying in the slides: the questions on vague words ("What kind of fresh?") are close to bonus B, without an LLM.
 
@@ -60,9 +60,9 @@ Not required: clustering (optional in the brief, a "could" for later), the gener
 |---|---|---|---|---|
 | B1 | [x] **Nonsense input gets a confident answer** ✓: "asdf qwerty" returned 3 perfumes, the first at 1.00 (a rank, not a confidence). Now no top 3 when there is no reading, no questionnaire wish and the best description cosine is under 0.45 (15 nonsense sentences: at most 0.42, real sentences without readings: 0.50 to 0.73, one at 0.34). The app says "I couldn't tell what you're looking for", offers example sentences and "Show the closest anyway" (contract v4.12) | `ml` | no results when nothing is understood | 45 min |
 | B2 | [x] **A sentence with only a negation** ✓ ("I hate vanilla", or only a budget) no longer returns 3 perfumes in an arbitrary order: "I know what to avoid, but not what you'd like", same panel as B1 | `ml` | the app asks what the user wants instead | 30 min |
-| B3 | [ ] **Missing prices** (D3: kept, estimated). Cards done. Left: the strict-budget filter uses the estimate, so say it where the budget is shown ("estimated prices count") | `ml` `ui` | the budget line mentions estimates when a result has one | 20 min |
+| B3 | [x] **Missing prices** ✓ (D3: kept, estimated). With a budget, a line under the summary names the results without an exact price and says their budget check uses a typical price for their range | `ml` `ui` | the budget line mentions estimates when a result has one | 20 min |
 | B4 | [x] **French input** (D4: English only): note on the empty screen and in the "couldn't read" line, README says it. ⚠ The brief's own example (p. 15) is in French, the most likely thing a grader types: the demo starts in English on purpose and says why | `ml` | done, checked on the local app | n/a |
-| B5 | [ ] **Keep the user's words** in the profile line and the cards: "not too sweet" currently becomes "no sweet" and "No strong sweet." | `ui`, brief req 6 (profile summary) | the user's phrasing is kept | 30 min |
+| B5 | [x] **Keep the user's words** ✓: the summary says "not too sweet" (was "no sweet"), and each card quotes it with what it means for that perfume: "Not too sweet": it has no sweet accord / sweet is only a light touch here / it was ranked lower. Words that read oddly alone ("hate vanilla") become "no vanilla". Engine and offline demo, test | `ui`, brief req 6 (profile summary) | the user's phrasing is kept | 30 min |
 | B6 | [ ] ~~**Grade the 13 ungraded perfumes**~~ **Dropped (7 Dec):** the team chose not to grade more. So no "engine better than version B" number is quoted anywhere. Kept as open work in Q10 | `ml` | n/a | n/a |
 | B7 | [x] **Cold start** ✓: measured on 7 Dec after 18 minutes without traffic, the server answered after **82 s**, then 0.41 s per search. Demo plan: open the site 5 minutes early and run one search (D6, `docs/demo-script.md`) | `eng` | time measured and written in `docs/deployment.md` | 20 min |
 | B8 | [x] **Text length limit on the public API** ✓: sentence 1,000 characters, free-text answers 300, lists 100 items of 100 characters, answered with 422 (test). The app's boxes stop at the same lengths | `eng` | `max_length` on the request fields, test for a 422 | 10 min |
@@ -122,15 +122,14 @@ Not required: clustering (optional in the brief, a "could" for later), the gener
 
 ## Suggested order
 
-Done by 7 Dec: R1 to R8, R10 to R12 (all the P0 items that are code or writing), B1, B2, B7 to B10.
+Done by 7 Dec: R1 to R8, R10 to R13 (all the P0 items that are code or writing), B1 to B5 and B7 to B10 (all of P1, B6 was dropped).
 
 1. **Before Tuesday's presentation (8 Dec):**
    - R9 slides, with the demo script (`docs/demo-script.md`) inside them, rehearsed once on the live site
    - open the site 5 minutes early (free plan, B7)
    - U9: a quick look on a phone and at 360 px
    - T5: every member can explain the engine and the score (`docs/method.md`, the "How the score is built" card)
-2. **Quick fix if there's time:** B3 (say estimates count in the budget, 20 min).
-3. **After Tuesday, for the portfolio:** R13 once chosen, B5, then Q1 to Q9, then U3 to U8 and U11. Q10 (a real evaluation) only if the team changes its mind about grading. Later ideas: clustering, longevity, a multilingual model.
+2. **After Tuesday, for the portfolio:** Q1 to Q9, then U3 to U8 and U11. Q10 (a real evaluation) only if the team changes its mind about grading. Later ideas: clustering, longevity, a multilingual model.
 
 ---
 
@@ -148,3 +147,4 @@ Done by 7 Dec: R1 to R8, R10 to R12 (all the P0 items that are code or writing),
 - R4 and R6: weights justified with ML Scientist's test, score built signal by signal on the cards, pointer on underlined words, contract v4.10 (`7dba750`)
 - Bottle pictures on the cards and the guessed season in "What I assumed", contract v4.11 (`35c4891`)
 - No top 3 when nothing is understood, unique ids for repeated readings, length limits, demo script, cold start measured, contract v4.12 (`477b70a`)
+- R13 stored profile ("Recent", import), B3 estimated-prices line, B5 the user's words in the summary and on the cards (not committed yet)

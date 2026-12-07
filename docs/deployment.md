@@ -143,6 +143,7 @@ Render starting the container and the API loading the SBERT model. For the demo:
   - a paid plan that doesn't sleep
   - a scheduled ping every 10 minutes
   - done in the app: the page wakes the server as soon as it loads, says "Waking up the engine…" after 3 s, and offers an offline demo if the server never answers
+- **The stored profile lives in the browser only:** the last 5 searches (sentence, questionnaire, switched-off readings, what the engine understood, the top 3) are kept in the browser's local storage, and "Recent" reopens one. Nothing personal reaches the server, and Render's redeploys can't lose it. The cost: another browser or device starts empty. The production path is a small server store (for example Firestore) keyed by an anonymous id, with a way to delete it.
 - **No monitoring** beyond the logs. Next steps: error alerts, and latency tracked over time.
 - **No model versioning:** the model version is fixed by `requirements.txt` and baked into the image, which is enough for one model. Comparing models in production would need a registry.
 - **One instance:** fine for a class demo, and it would need scaling for real traffic.

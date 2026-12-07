@@ -419,6 +419,17 @@ function profile(kept: Chip[], a: Answers) {
  * "a light, citrus, woody scent for her with bergamot, for summer, for work, under $150, no sweet".
  * Used for the "Searching for…" line AND the "Searched for: …" summary, so they always match.
  */
+/**
+ * The user's own words for each scent to avoid (B5, same rule as the engine's avoid_phrase): "not too
+ * sweet" is kept, "hate vanilla" reads oddly alone so it becomes "no vanilla".
+ */
+function avoidWords(kept: Chip[]): Map<string, string> {
+  return new Map(kept.filter((c) => c.type === 'avoid').map((c) => {
+    const w = (c.word ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
+    return [String(c.value), /^(not|no|without|nothing|never)\b/.test(w) ? w : `no ${c.value}`]
+  }))
+}
+
 function buildReading(kept: Chip[], a: Answers, openVague: string[] = []): string {
   const p = profile(kept, a)
   const adjectives = [p.intensity ? intensityPhrase(p.intensity) : null, ...openVague, ...p.accords, ...[...p.families].map((f) => f.toLowerCase())]
@@ -432,7 +443,7 @@ function buildReading(kept: Chip[], a: Answers, openVague: string[] = []): strin
     p.seasons.length ? `for ${p.seasons.join(' and ')}` : null,
     p.occasion ? OCCASION_PHRASE[p.occasion] ?? `for ${p.occasion}` : null,
     p.budget != null ? `${p.budgetTolerance >= 0.5 ? 'flexibly around' : p.budgetTolerance > 0 ? 'around' : 'under'} $${p.budget}` : null,
-    ...[...p.avoid].map((x) => `no ${x}`),
+    ...[...p.avoid].sort().map((x) => avoidWords(kept).get(x) ?? `no ${x}`),
   ].filter(Boolean).join(', ')
 }
 
@@ -544,7 +555,7 @@ export async function mockRecommend(req: RecommendRequest): Promise<RecommendRes
     const rec: Recommendation = {
       id: x.id, name: x.name, brand: x.brand, family: x.family, price: x.price, priceTier: x.tier, budgetFit: mu, image: x.image,
       score: Math.round(score * 100) / 100, breakdown, contributions, adjustments, matched: matched.slice(0, 5),
-      explanation: explain(x, matched, p.seasons, p.occasion, p.avoid) +
+      explanation: explain(x, matched, p.seasons, p.occasion, p.avoid, avoidWords(req.chips.kept)) +
         (mu < 1 ? ` A bit over your budget (${x.price != null ? `$${Math.round(x.price)}` : `${x.tier} range`} vs around $${p.budget}), kept because it matches well.` : ''),
     }
     return rec
@@ -570,7 +581,8 @@ const FAMILY_ADJ: Record<string, string> = {
 }
 
 /** Template-based explanation, like the brief asks (rules, no LLM). */
-function explain(x: Perfume, matched: string[], seasons: string[], occasion: string | null, avoid: Set<string>): string {
+function explain(x: Perfume, matched: string[], seasons: string[], occasion: string | null, avoid: Set<string>,
+  words: Map<string, string>): string {
   const family = FAMILY_ADJ[x.family] ?? x.family.toLowerCase()
   const first = matched.length
     ? `Matches your wish for ${matched.slice(0, 2).join(' and ')}: a ${family} scent`
@@ -582,6 +594,11 @@ function explain(x: Perfume, matched: string[], seasons: string[], occasion: str
   const context = occasion && x.occasion.includes(occasion)
     ? ` Made ${OCCASION_PHRASE[occasion] ?? `for ${occasion}`}${fitSeasons.length ? `, in ${fitSeasons.join(' and ')}` : ''}.`
     : fitSeasons.length ? ` Best in ${fitSeasons.join(' and ')}.` : ''
-  const av = avoid.size ? ` No ${[...avoid].join(' or ')}.` : ''
+  // What to avoid, in the user's words. This catalogue has no accord strengths: present or absent only.
+  const av = [...avoid].sort().map((v) => {
+    const said = cap(words.get(v) ?? `no ${v}`)
+    const has = x.accords.includes(v) || x.notes.includes(v)
+    return ` \u201c${said}\u201d: ${has ? `${v} is in it, so it was ranked lower` : `no ${v} in it`}.`
+  }).join('')
   return cap(`${first}${accords}${notes}${context}${av}`)
 }
