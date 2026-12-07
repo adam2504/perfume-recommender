@@ -80,8 +80,8 @@ Not required: clustering (optional in the brief, a "could" for later), the gener
 | Q3 | [ ] **Keyword baseline** (TF-IDF) on the 10 test sentences, to show what semantics adds | `ml`, optional | 1 h |
 | Q4 | [ ] **One source for the contract:** FastAPI `response_model`, or TypeScript types generated from `/openapi.json`. Today both sides are written by hand (that's how removed readings were ignored) | `eng` | 1 h |
 | Q5 | [ ] **Offline demo engine drift:** `web/src/api/mock.ts` re-implements the logic and is drifting. Keep it labelled "simplified", or reduce it | `eng` | as needed |
-| Q6 | [ ] **`engine/eval/README.md`** is out of date | `eng` | 15 min |
-| Q7 | [ ] **Logs and privacy:** say in the README that sentences are logged on the server. The log file is lost on each Render redeploy | `eng` | 10 min |
+| Q6 | [x] **`engine/eval/README.md`** brought up to date ✓: the weights test, the 13 ungraded perfumes and why, links to `docs/method.md`. `engine/README.md` and `api/README.md` rewritten too | `eng` | 15 min |
+| Q7 | [x] **Logs and privacy** ✓: the README has a "Privacy" section (sentences and top 3s logged on the server, lost on each redeploy, saved searches in the browser only), and `docs/deployment.md` says why | `eng` | 10 min |
 | Q8 | [ ] **Write the known limits** in the report. Mostly written in `docs/method.md` (section 5 for the models, section 8 for the evaluation): small test sets graded by one person, thresholds chosen on the phrases they are measured on, season 3 of 12. Left: copy into the report, with "smoked" read as tobacco, "orangey" as fruity, "rainy day in a library" | `ml` | 15 min |
 | Q9 | [ ] **Check the top result's family** against the request ("a fresh citrus scent for summer" gives a Fruity perfume first) and that its explanation reads well | `ml` | 20 min |
 | Q10 | [ ] **Evaluation, the open work** (`docs/method.md` section 8): 30 or more test sentences from several people with a part never used to decide, two graders per sentence and how often they agree, sentences that ask for a season, an occasion, a strength or a feeling (so each signal can be switched on and off), and the 13 perfumes waiting in `engine/eval/to_grade.csv`. Not planned for now: the team chose not to grade more | `ml` | 3 h or more |
@@ -129,7 +129,7 @@ Done by 7 Dec: R1 to R8, R10 to R13 (all the P0 items that are code or writing),
    - open the site 5 minutes early (free plan, B7)
    - U9: a quick look on a phone and at 360 px
    - T5: every member can explain the engine and the score (`docs/method.md`, the "How the score is built" card)
-2. **After Tuesday, for the portfolio:** Q1 to Q9, then U3 to U8 and U11. Q10 (a real evaluation) only if the team changes its mind about grading. Later ideas: clustering, longevity, a multilingual model.
+2. **After Tuesday, for the portfolio:** Q1 to Q5, Q8, Q9, then U3 to U8 and U11. Q10 (a real evaluation) only if the team changes its mind about grading. Later ideas: clustering, longevity, a multilingual model.
 
 ---
 
@@ -147,4 +147,5 @@ Done by 7 Dec: R1 to R8, R10 to R13 (all the P0 items that are code or writing),
 - R4 and R6: weights justified with ML Scientist's test, score built signal by signal on the cards, pointer on underlined words, contract v4.10 (`7dba750`)
 - Bottle pictures on the cards and the guessed season in "What I assumed", contract v4.11 (`35c4891`)
 - No top 3 when nothing is understood, unique ids for repeated readings, length limits, demo script, cold start measured, contract v4.12 (`477b70a`)
-- R13 stored profile ("Recent", import), B3 estimated-prices line, B5 the user's words in the summary and on the cards (not committed yet)
+- R13 stored profile ("Recent", import), B3 estimated-prices line, B5 the user's words in the summary and on the cards (`bdfae4b`)
+- Documentation pass: README (what the app does, privacy, docs map, new screenshots), `docs/method.md` section 9, `docs/ui-spec.md` rewritten, `docs/api-contract.md` reading guide, `docs/deployment.md`, `data/`, `engine/`, `api/` and `engine/eval/` READMEs. One readings row per meaning again above the box ("evening date" showed "For the evening" twice since B9) (not committed yet)

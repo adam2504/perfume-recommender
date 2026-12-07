@@ -79,7 +79,8 @@ the graded sentences of notebooks 02 and 04 to show it helps.
 - GloVe was tried in its 100-number version only. fastText was not tried: its English vectors are about
   1 GB, and it keeps the main limit seen here (one vector per word, a phrase is the mean of its words).
 - The full engine scores 1.43 out of 2 against 0.93 for version B alone, but 13 of its perfumes are not
-  graded yet, so that comparison is not fair yet (notebook 04, section 4).
+  graded, and the team chose not to grade them, so that comparison is not fair (notebook 04, section 4, and
+  section 8 below).
 
 ## 6. How the occasion is scored
 
@@ -182,3 +183,27 @@ We say this plainly because it shaped what we could and could not claim.
 - Two or more graders per sentence, and a measure of how often they agree.
 - Sentences that ask for a season, an occasion, a strength or a feeling, so each signal can be switched on and off.
 - Grade the 13 waiting perfumes, then compare the full engine with version B fairly.
+
+## 9. When nothing is understood, rank nothing
+
+A ranking always has a first place. Before 7 Dec, "asdf qwerty" got a top 3 with the first perfume at
+100 %, because the description score is rescaled so the best perfume of the catalogue gets 1.00. The
+number was a rank, not a confidence, but it looked like one.
+
+**The rule** (`not_understood` in `engine/perfume_engine.py`, contract v4.12): no perfume is ranked when
+- the sentence has no reading (no scent, season, occasion, strength or feeling),
+- the questionnaire adds no wish,
+- and the sentence's best cosine similarity with any description sentence is under **0.45**.
+
+The app then says why: "unreadable" when nothing at all was understood, "onlyLimits" when the request only
+says what to avoid, a budget or a gender ("I hate vanilla"), since every perfume would tie at 0.
+
+**Where 0.45 comes from:** 15 nonsense sentences (such as "asdf qwerty" and "hello") reached
+0.42 at most. 20 real requests without any reading scored 0.50 to 0.73, except one: "like my grandmother's
+house" at 0.34. A small sample again, chosen and checked on the same sentences. Because a real request can
+fall under the line, the app offers **"Show the closest anyway"**, which ranks regardless.
+
+**Related choice, the user's words:** the summary and the cards quote what the user wrote for things to
+avoid ("not too sweet") rather than a rewording ("no sweet"), and each card says what it means for that
+perfume ("it has no sweet accord", "sweet is only a light touch here"). The brief asks for a profile summary
+the user can check, and their own words are easier to check than ours.

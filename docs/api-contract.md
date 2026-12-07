@@ -1,4 +1,10 @@
-# API contract: UI <-> engine (v4.3)
+# API contract: UI <-> engine (now v4.12)
+
+**How to read this file:** the first sections describe the base contract (v4 to v4.3). Each later change
+is appended at the bottom as its own section (v4.4 to v4.12), and **a later section wins** over an earlier
+one. For example, "unanswered category: neutral 0.5" below was replaced by "not asked, left out" in v4.7.
+The live API's own docs list every field: https://perfume-recommender-o2e3.onrender.com/docs. The
+TypeScript types (`web/src/types.ts`) always match the latest version.
 
 Project language: **English**. All values below are the reference dataset's values
 (`data/perfumes.csv`, see `data/README.md`). The UI options use exactly these.
@@ -153,11 +159,11 @@ Response
 - `explanation`: built from the scores with templates (no LLM needed).
 - Unanswered category: neutral 0.5, so skipping a question does not punish a perfume.
 
-## Open questions for the team
-1. Final score weights (mock: 0.4 description, 0.15 family, 0.15 emotion, 0.1 occasion, 0.1 season, 0.1 intensity). Justify in the report.
-2. Shared vocabulary for families, occasions, seasons (UI options must equal dataset labels).
-3. Embedding model choice (multilingual if users type in French).
-4. Vague words list and their options: hand-written (mock) or derived from the dataset (e.g. cluster accords)?
+## Questions the team had at v4 (all answered since)
+1. Final score weights: description 0.40, family 0.25, season, occasion and strength 0.10, emotion 0.05, justified in `docs/method.md` section 7.
+2. Shared vocabulary: the dataset's labels, 11 families since v4.7.
+3. Embedding model: all-MiniLM-L6-v2, English only (decision D4 in `ROADMAP.md`). Why: `docs/method.md`.
+4. Vague words: only the offline demo asks "What kind of fresh?" (a hand-written list). The live engine reads "fresh" as the Fresh & Aquatic family and doesn't ask.
 
 
 ## Fuzzy budget (v4.1)
@@ -303,3 +309,9 @@ with its best guess (see `docs/feedforward-study.md`).
   off a reading (`removed`) also switches off its repeats.
 - Length limits, answered with 422: the sentence (`description`, `text`) 1,000 characters, each
   free-text answer 300, each list 100 items of 100 characters. The app's inputs have the same limits.
+
+### Text changes after v4.12 (no change to the shapes)
+- `profileSummary` and `explanation` quote the user's own words for things to avoid: "not too sweet"
+  instead of "no sweet". Each explanation says what that means for the perfume ("it has no sweet accord",
+  "sweet is only a light touch here", or "…so it was ranked lower").
+- The app keeps the last 5 searches in the browser ("Recent"). Nothing new is sent to the API.

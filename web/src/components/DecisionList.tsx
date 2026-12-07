@@ -17,7 +17,7 @@ import { ICONS } from '@/lib/icons'
 import { STATE_LABEL } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import type { Chip } from '@/types'
-import { isRemoved } from '@/lib/readings'
+import { baseId, isRemoved } from '@/lib/readings'
 
 interface Props {
   chips: Chip[]
@@ -97,8 +97,9 @@ export function DecisionList({ chips, removed, onOpen, activeId, onHover }: Prop
 /** One row per reading, in the order of the words (the price where it is typed too). */
 function buildRows(chips: Chip[]): Row[] {
   const seen = new Set<string>()
-  // The engine can give one reading for two words ("evening" and "date"): one row.
-  const once = chips.filter((c) => !seen.has(c.id) && !!seen.add(c.id))
+  // One row per meaning: "evening" and "date" both read as the evening occasion (occasion:evening,
+  // occasion:evening:2) give one row, like "What I assumed".
+  const once = chips.filter((c) => !seen.has(baseId(c.id)) && !!seen.add(baseId(c.id)))
     .sort((a, b) => (a.span?.[0] ?? Infinity) - (b.span?.[0] ?? Infinity))
   return once.map((c) => {
     const word = c.word ?? String(c.value)

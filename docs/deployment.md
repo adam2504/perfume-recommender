@@ -5,7 +5,7 @@ The interface and the engine run as two separate online services. Every change i
 - **Interface:** https://perfume-recommender-jade.vercel.app
 - **API:** https://perfume-recommender-o2e3.onrender.com (interactive docs at `/docs`)
 
-All numbers below were measured by us between 2 and 6 Dec 2026 unless marked otherwise.
+All numbers below were measured by us between 2 and 7 Dec 2026 unless marked otherwise.
 
 ## 1. Architecture
 
@@ -35,8 +35,9 @@ flowchart LR
 |---|---|
 | **FastAPI** | Python, like the engine, so no translation layer. It validates requests from type hints and generates interactive docs (`/docs`) for free. |
 | **Pydantic request models** | A malformed request (e.g. an empty sentence) is refused with **422** before it reaches the engine, instead of crashing it with a 500. |
+| **Length limits** on every field | The API is public, so a huge text could tie up the small server. The sentence is capped at 1,000 characters (the model reads about 256 tokens anyway), each free-text answer at 300, each list at 100 items. Over the limit: 422. The app's boxes stop at the same lengths. |
 | **Engine loaded at startup** (lifespan) and **warmed up** with one dummy `interpret` and `recommend` | The first user doesn't pay for loading the model. Trade-off: the server takes longer to start (about 4 s locally). |
-| **Logging middleware** | Every request is logged with its route, status and duration. Errors are logged with their traceback. The log file stays out of git, because it contains users' sentences. |
+| **Logging middleware** | Every request is logged with its route, status and duration, and each sentence with its top 3. Errors are logged with their traceback. The log file stays out of git, because it contains users' sentences, and it is lost on each redeploy (the free plan has no persistent disk). |
 | **CORS** limited to the Vercel site and `localhost` | The browser only lets the app call the API if the API says so. Allowing every site (`*`) was rejected. |
 
 ## 3. Why Render and not Vercel for the API
@@ -91,15 +92,15 @@ A **Dockerfile** is the recipe, the **image** is the built result (code plus its
 ```
 git push to main
    → GitHub Actions (about 2 min)
-       job 1: engine and API tests (11 tests, pytest, CPU-only PyTorch)
+       job 1: engine and API tests (23 tests, pytest, CPU-only PyTorch)
        job 2: app lint and production build (the same build Vercel runs)
    ├─ both ✓ → Render rebuilds the API image, Vercel puts the new build live
    └─ any ✗ → nothing changes, the previous version keeps running
 ```
 
 - **Tests:**
-  - **7 engine tests:** response format, budget levels, negation, filters, embeddings.
-  - **4 API tests** with FastAPI's `TestClient`, which calls the routes without a server: health, a top 3, an empty sentence refused with 422, and a word understood by `/interpret`.
+  - **16 engine tests:** response format, budget levels, negation, filters, embeddings, the questionnaire's free-text answers, the evidence sentence, points that add up to the score, unique reading ids, no top 3 for nonsense, the user's words kept.
+  - **7 API tests** with FastAPI's `TestClient`, which calls the routes without a server: health, a top 3, an empty sentence and a too-long one refused with 422, a word understood by `/interpret`, switched-off readings respected, nonsense answered with no results.
 - **The gates:**
   - Render's Auto-Deploy is set to "After CI Checks Pass".
   - Vercel has two Deployment Checks, one per CI job.
