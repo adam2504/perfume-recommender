@@ -48,6 +48,7 @@ SEASON_THRESHOLD = 0.25   # notebook 03: below this, no season is guessed
 WORD_THRESHOLD = 0.65     # a word close enough to an accord name counts as that accord ("lemony" -> citrus)
 AVOID_STRENGTH = 0.6      # an avoided accord removes perfumes where it is at least this strong
 GENDER_PENALTY = 0.7      # a perfume made for the other gender is kept, but ranked lower
+AVOID_PENALTY = 0.5       # an avoided scent that could not be removed (fewer than 3 left) halves the score
 EMOTION_THRESHOLD = 0.33  # the feeling text must be at least this close to an emotion sentence (see EMOTION_PROTOTYPES)
 NICE_WEIGHT = 0.5         # "ideally vanilla": a nice-to-have accord or note counts half
 NICE_FAMILY = 0.75        # a nice-to-have family scales its score by 0.75
@@ -779,16 +780,22 @@ def score_all(answers: dict, kept: list[dict]) -> tuple[pd.DataFrame, dict]:
         avoided |= df["name"].str.contains(rf"\b{re.escape(x)}\b", case=False, regex=True).to_numpy()   # "Amber Oud…"
     if p["reference"] is not None:
         keep[p["reference"]] = False
+    # Each penalty is a factor (1 = no penalty), kept per perfume so the card can show it (contract v4.10).
+    f_avoid = np.ones(eng.n)
     if (keep & ~avoided).sum() >= 3:   # if avoiding leaves fewer than 3, it becomes a penalty instead
         keep &= ~avoided
     else:
-        score = np.where(avoided, score * 0.5, score)
-    score = score * (FLOOR + (1 - FLOOR) * budget_fit)
+        f_avoid = np.where(avoided, AVOID_PENALTY, 1.0)
+    f_budget = FLOOR + (1 - FLOOR) * budget_fit
+    f_gender = np.ones(eng.n)
     if p["gender"] in ("for women", "for men"):
         other = (df["gender"] != p["gender"]) & (df["gender"] != "unisex")
-        score = np.where(other, score * GENDER_PENALTY, score)
+        f_gender = np.where(other, GENDER_PENALTY, 1.0)
+    base = score
+    score = base * f_avoid * f_budget * f_gender
 
-    table = pd.DataFrame({"score": score, "keep": keep, "budget_fit": budget_fit, "price": price,
+    table = pd.DataFrame({"score": score, "base": base, "keep": keep, "budget_fit": budget_fit, "price": price,
+                          "f_budget": f_budget, "f_gender": f_gender, "f_avoid": f_avoid,
                           "evidence_cos": evidence_cos, "evidence_idx": evidence_idx,
                           **{f"s_{k}": v for k, v in signals.items()}})
     return table, p
@@ -828,6 +835,9 @@ def recommend(answers: dict, chips: dict | None = None, n: int = 3) -> dict:
         kept = [c for c in interpret(a["description"], a, removed)["chips"] if c["id"] not in removed]
     table, p = score_all(a, kept)
     signal_cols = [c for c in table.columns if c.startswith("s_")]
+    # Share of each asked signal in the weighted mean: its weight divided by the sum of the asked weights.
+    total = sum(WEIGHTS[c[2:]] for c in signal_cols)
+    share = {c[2:]: WEIGHTS[c[2:]] / total for c in signal_cols}
     best = table[table["keep"]].sort_values("score", ascending=False).head(n)
 
     results = []
@@ -849,6 +859,13 @@ def recommend(answers: dict, chips: dict | None = None, n: int = 3) -> dict:
             # text, and its raw cosine similarity (before the rescaling used in the score).
             "evidence": None if row["evidence_idx"] < 0 else
                         {"sentence": eng.sentences[int(row["evidence_idx"])], "cosine": round(float(row["evidence_cos"]), 2)},
+            # How the score is built (brief requirements 5 and 6): each signal's points, share x coverage.
+            # They add up to the score before penalties. Then each penalty multiplies it.
+            "contributions": {k: round(share[k] * signals[k], 3) if k in signals else None
+                              for k in ["description", "family", "emotion", "occasion", "season", "intensity"]},
+            "adjustments": [{"reason": reason, "factor": round(float(row[col]), 2)}
+                            for reason, col in [("budget", "f_budget"), ("gender", "f_gender"), ("avoid", "f_avoid")]
+                            if row[col] < 0.995],
         })
     # Same open questions as in interpret(), so the results page can still ask them.
     blanks = []
@@ -859,7 +876,7 @@ def recommend(answers: dict, chips: dict | None = None, n: int = 3) -> dict:
     if not p["seasons"]:
         blanks.append({"id": "field:seasons", "span": None, "word": None, **FIELD_BLANKS["seasons"]})
     return {"profileSummary": f"Searched for: {build_reading(kept, a)}.", "results": results,
-            "blanks": blanks, "catalogueSize": eng.n,
+            "blanks": blanks, "catalogueSize": eng.n, "weights": dict(WEIGHTS),
             "relaxations": relaxations(a, kept, p, len(results)) if len(results) < n else []}
 
 

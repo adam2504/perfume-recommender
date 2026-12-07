@@ -6,7 +6,7 @@ import pytest
 from engine import perfume_engine as pe
 
 CHIP_KEYS = {"id", "type", "label", "value", "score", "source", "span", "word"}
-REC_KEYS = {"id", "name", "brand", "family", "price", "priceTier", "budgetFit", "score", "breakdown", "matched", "explanation", "evidence"}
+REC_KEYS = {"id", "name", "brand", "family", "price", "priceTier", "budgetFit", "score", "breakdown", "matched", "explanation", "evidence", "contributions", "adjustments"}
 BREAKDOWN = {"description", "family", "emotion", "occasion", "season", "intensity"}
 
 
@@ -54,7 +54,7 @@ def test_embedding_readings():
 
 def test_recommend_shape_and_order():
     r = pe.recommend({"description": "a fresh citrus scent for summer"})
-    assert set(r) == {"profileSummary", "results", "blanks", "catalogueSize", "relaxations"}
+    assert set(r) == {"profileSummary", "results", "blanks", "catalogueSize", "relaxations", "weights"}
     assert r["catalogueSize"] == 255 and len(r["results"]) == 3
     scores = [x["score"] for x in r["results"]]
     assert scores == sorted(scores, reverse=True)
@@ -151,3 +151,21 @@ def test_evidence_is_a_sentence_of_the_perfume_description():
         assert ev["sentence"] in eng.df[eng.df.id == x["id"]].iloc[0]["description"]
     # No description signal (one word only): no evidence.
     assert pe.recommend({"description": "woody"})["results"][0]["evidence"] is None
+
+
+def test_contributions_add_up_to_the_score_before_penalties():
+    # "for him" and a low soft budget, so some of the top 3 carry a penalty.
+    r = pe.recommend({"description": "a sweet vanilla perfume for him, around $40"})
+    assert r["weights"] == pe.WEIGHTS
+    for x in r["results"]:
+        asked = {k: v for k, v in x["contributions"].items() if v is not None}
+        assert set(asked) == {k for k, v in x["breakdown"].items() if v is not None}
+        total = sum(pe.WEIGHTS[k] for k in asked)
+        for k, v in asked.items():   # points = share of the weight x coverage score
+            assert v == pytest.approx(pe.WEIGHTS[k] / total * x["breakdown"][k], abs=0.01)
+        factor = 1.0
+        for adj in x["adjustments"]:
+            assert adj["reason"] in {"budget", "gender", "avoid"} and 0 < adj["factor"] < 1
+            factor *= adj["factor"]
+        assert sum(asked.values()) * factor == pytest.approx(x["score"], abs=0.02)
+    assert any(x["adjustments"] for x in r["results"])

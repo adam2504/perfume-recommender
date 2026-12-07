@@ -271,3 +271,16 @@ with its best guess (see `docs/feedforward-study.md`).
     reference itself is not recommended. A name we do not have adds nothing.
 - `profileSummary` mentions them ("feeling confident", "like Boss Bottled", "no citrus").
 - The offline mock does not send `evidence` and ignores these answers.
+
+### v4.10: how the score is built, signal by signal
+- Each result has `contributions`: the points each signal adds to the score, with the same keys as
+  `breakdown` (`null` = not asked). Points = coverage score × the signal's share of the asked weights
+  (its weight divided by the sum of the weights of the asked signals). They add up to the score
+  before penalties.
+- Each result has `adjustments`: the penalties applied after that, as `{ reason, factor }`, with
+  `reason` one of `budget` (a bit over a soft budget), `gender` (made for the other gender, 0.7) and
+  `avoid` (contains an avoided scent that could not be filtered out, 0.5). Empty when there is none.
+  `score` = sum of `contributions` × every `factor` (up to rounding).
+- The response has `weights`: the engine's weights (`WEIGHTS`), so the app can say which share each
+  signal has.
+- The offline mock computes the same three fields with the same formula.

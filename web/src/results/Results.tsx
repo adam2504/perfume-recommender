@@ -14,7 +14,7 @@ import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TIER_PRICE } from '@/lib/fuzzy'
 import { cn } from '@/lib/utils'
-import type { Recommendation, RecommendResponse, Relaxation, ScoreBreakdown } from '@/types'
+import type { Adjustment, Recommendation, RecommendResponse, Relaxation, ScoreBreakdown } from '@/types'
 
 const LABELS: Record<keyof ScoreBreakdown, string> = {
   description: 'Description',
@@ -25,6 +25,17 @@ const LABELS: Record<keyof ScoreBreakdown, string> = {
   intensity: 'Strength & wear',
 }
 const KEYS = Object.keys(LABELS) as (keyof ScoreBreakdown)[]
+type Weights = RecommendResponse['weights']
+/** One shade of the accent per signal, so the stacked bar and its legend match (description darkest). */
+const TONE: Record<keyof ScoreBreakdown, string> = {
+  description: 'bg-brand', family: 'bg-brand/70', season: 'bg-brand/50',
+  occasion: 'bg-brand/40', intensity: 'bg-brand/30', emotion: 'bg-brand/20',
+}
+const ADJUSTMENT_LABEL: Record<Adjustment['reason'], string> = {
+  budget: 'a bit over your budget',
+  gender: 'made for the other gender',
+  avoid: 'contains a scent you avoid',
+}
 const pct = (x: number) => Math.round(x * 100)
 /** "$180 / 100 ml". Without an exact price (73 of 255 perfumes), the engine uses a typical price for the
  *  perfume's price tier (TIER_PRICE, same values as the engine): "about $60", with a small tag. */
@@ -129,7 +140,9 @@ export function Results({ data, loading, assumed, onNewSearch, readingDetails, o
                 initial={{ opacity: 0, y: 16, filter: 'blur(2px)' }}
                 animate={{ opacity: 1, y: 0, filter: 'blur(0px)', transition: { duration: 0.4, ease: EASE, delay: CARD_DELAY(i) } }}
                 exit={{ opacity: 0 }}>
-                {i === 0 ? <HeroCard r={r} delay={CARD_DELAY(0)} /> : <SmallCard r={r} rank={i + 1} delay={CARD_DELAY(i)} />}
+                {i === 0
+                  ? <HeroCard r={r} weights={data.weights} delay={CARD_DELAY(0)} />
+                  : <SmallCard r={r} rank={i + 1} delay={CARD_DELAY(i)} />}
               </motion.li>
             ))}
           </AnimatePresence>
@@ -234,7 +247,7 @@ function Bars({ r, keys, delay, tone }: { r: Recommendation; keys: (keyof ScoreB
 }
 
 /** #1: large card, warm accent, full breakdown, brief ring pulse when it lands. */
-function HeroCard({ r, delay }: { r: Recommendation; delay: number }) {
+function HeroCard({ r, weights, delay }: { r: Recommendation; weights: Weights; delay: number }) {
   const reduce = useReducedMotion()
   return (
     <>
@@ -265,10 +278,14 @@ function HeroCard({ r, delay }: { r: Recommendation; delay: number }) {
           )}
           <p>{r.explanation}</p>
           <Evidence r={r} />
-          <div className="flex flex-col gap-1.5">
-            <p className="text-xs font-medium text-muted-foreground">Coverage score per category</p>
-            <Bars r={r} keys={KEYS} delay={delay} tone="brand" />
-          </div>
+          {r.contributions && weights ? (
+            <ScoreBuild r={r} contributions={r.contributions} weights={weights} delay={delay} />
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              <p className="text-xs font-medium text-muted-foreground">Coverage score per category</p>
+              <Bars r={r} keys={KEYS} delay={delay} tone="brand" />
+            </div>
+          )}
         </CardContent>
       </Card>
       {/* "This is the answer" moment: one soft accent ring that grows and fades. */}
@@ -309,8 +326,109 @@ function SmallCard({ r, rank, delay }: { r: Recommendation; rank: number; delay:
         <p className="line-clamp-2 text-sm text-muted-foreground">{r.explanation}</p>
         <Evidence r={r} compact />
         <Bars r={r} keys={['description', ...strongest]} delay={delay} tone="muted" />
+        {r.contributions && (
+          // Same columns as the bars above: "Points", the stacked points, the score.
+          <div className="flex flex-col gap-1">
+            <div className="grid grid-cols-[5.5rem_1fr_2.25rem] items-center gap-2 text-xs">
+              <span className="text-muted-foreground">Points</span>
+              <PointsBar r={r} contributions={r.contributions} delay={delay} slim />
+              <span className="text-right font-medium tabular-nums">{r.score.toFixed(2)}</span>
+            </div>
+            {(r.adjustments ?? []).filter((a) => a.reason !== 'budget').map((a) => (
+              // The budget already has its badge in the header. The others are said here.
+              <p key={a.reason} className="text-xs text-warning-foreground">× {a.factor.toFixed(2)}, {ADJUSTMENT_LABEL[a.reason]}</p>
+            ))}
+          </div>
+        )}
       </CardContent>
     </Card>
+  )
+}
+
+/**
+ * The points of each signal, stacked (brief requirements 5 and 6, contract v4.10). Each segment is
+ * coverage score x the signal's share of the asked weights, so the bar's length is the score before
+ * penalties. A penalty shows as a striped end: the part of the bar the perfume lost.
+ */
+function PointsBar({ r, contributions, delay, slim }:
+  { r: Recommendation; contributions: ScoreBreakdown; delay: number; slim?: boolean }) {
+  const reduce = useReducedMotion()
+  const asked = KEYS.filter((k) => contributions[k] != null)
+  const sum = asked.reduce((s, k) => s + (contributions[k] ?? 0), 0)
+  const lost = Math.max(0, sum - r.score)
+  const summary = asked.map((k) => `${LABELS[k]} ${(contributions[k] ?? 0).toFixed(2)}`).join(', ')
+  return (
+    <div role="img" aria-label={`Points per category: ${summary}${lost > 0.005 ? `, minus ${lost.toFixed(2)} of penalties` : ''}. Score ${r.score.toFixed(2)}.`}
+      className={cn('relative flex w-full overflow-hidden rounded-full bg-muted', slim ? 'h-1.5' : 'h-3')}>
+      {asked.map((k, i) => (
+        <motion.div key={k} title={`${LABELS[k]}: ${(contributions[k] ?? 0).toFixed(2)} points`}
+          className={cn('h-full shrink-0 border-r-2 border-card last:border-r-0', TONE[k])}
+          initial={{ width: reduce ? `${(contributions[k] ?? 0) * 100}%` : 0 }}
+          animate={{ width: `${(contributions[k] ?? 0) * 100}%`, transition: { duration: 0.6, ease: EASE, delay: delay + 0.2 + i * 0.08 } }} />
+      ))}
+      {lost > 0.005 && (
+        <motion.div aria-hidden title={`Lost to penalties: ${lost.toFixed(2)}`}
+          className="absolute inset-y-0 bg-[repeating-linear-gradient(135deg,var(--card)_0_3px,transparent_3px_6px)]"
+          style={{ left: `${r.score * 100}%`, width: `${lost * 100}%` }}
+          initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { delay: delay + 0.2 + asked.length * 0.08 + 0.4 } }} />
+      )}
+    </div>
+  )
+}
+
+/**
+ * #1 card: how the score is built, as a stacked bar, then one row per category:
+ * coverage score x share of the weights = points. Then the penalties, then the final score.
+ */
+function ScoreBuild({ r, contributions, weights, delay }:
+  { r: Recommendation; contributions: ScoreBreakdown; weights: NonNullable<Weights>; delay: number }) {
+  const asked = KEYS.filter((k) => contributions[k] != null)
+  const total = asked.reduce((s, k) => s + weights[k], 0)
+  const sum = asked.reduce((s, k) => s + (contributions[k] ?? 0), 0)
+  const adjustments = r.adjustments ?? []
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-xs font-medium text-muted-foreground">How the score is built</p>
+        <p className="text-xs text-muted-foreground">coverage × share of the weights = points</p>
+      </div>
+      <PointsBar r={r} contributions={contributions} delay={delay} />
+      <dl className="flex flex-col gap-1.5" aria-label="Coverage score, weight share and points per category">
+        {KEYS.map((k) => {
+          const v = r.breakdown[k]
+          const points = contributions[k]
+          return (
+            <div key={k} className="grid grid-cols-[0.5rem_5.5rem_1fr_2.25rem_3rem_3rem] items-center gap-2 text-xs">
+              <span aria-hidden className={cn('size-2 rounded-sm', points == null ? 'bg-muted' : TONE[k])} />
+              <dt className="text-muted-foreground">{LABELS[k]}</dt>
+              {v == null || points == null ? (
+                <dd className="col-span-4 text-muted-foreground/70 italic">not asked, left out of the score</dd>
+              ) : (
+                <>
+                  <dd><GrowingBar value={pct(v)} delay={delay} tone="brand" label={`${LABELS[k]} coverage ${v.toFixed(2)}`} /></dd>
+                  <dd className="text-right tabular-nums">{v.toFixed(2)}</dd>
+                  <dd className="text-right text-muted-foreground tabular-nums">× {Math.round((weights[k] / total) * 100)}%</dd>
+                  <dd className="text-right font-medium tabular-nums">{points.toFixed(2)}</dd>
+                </>
+              )}
+            </div>
+          )
+        })}
+      </dl>
+      <div className="flex flex-col gap-0.5 border-t pt-2 text-xs tabular-nums">
+        {adjustments.length > 0 && (
+          <>
+            <div className="flex justify-between text-muted-foreground"><span>Sum of points</span><span>{sum.toFixed(2)}</span></div>
+            {adjustments.map((a) => (
+              <div key={a.reason} className="flex justify-between text-warning-foreground">
+                <span>× {a.factor.toFixed(2)}, {ADJUSTMENT_LABEL[a.reason]}</span>
+              </div>
+            ))}
+          </>
+        )}
+        <div className="flex justify-between font-medium"><span>Score</span><span>{r.score.toFixed(2)}</span></div>
+      </div>
+    </div>
   )
 }
 

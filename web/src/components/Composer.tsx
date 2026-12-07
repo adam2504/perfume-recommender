@@ -2,7 +2,7 @@
 //   1. understood word  : dotted underline, hover = how it was read + score (read-only)
 //   2. vague word       : amber + "?", click = "What kind of fresh?" (answer is written in the text)
 //   3. missing field    : ghost "+ budget" token after the text, click = a short question
-// Only 2 and 3 ask something, so only they get the pointer cursor.
+// Every underlined word or token opens a card on click, so all of them get the pointer cursor.
 //
 // How it works (a <textarea> cannot style or listen to single words):
 // 1. A "mirror" <div> renders the same text, with each recognised word wrapped in a <span>
@@ -185,8 +185,8 @@ export function Composer(props: Props) {
 
   function handleMouseMove(e: React.MouseEvent) {
     const id = hitTest(e.clientX, e.clientY)
-    // Pointer only on what asks something (amber words, tokens). Understood words keep the text cursor.
-    if (textareaRef.current) textareaRef.current.style.cursor = isAsk(id) || wordChips.some((c) => c.id === id && c.decision) ? 'pointer' : ''
+    // Pointer on every underlined word and token (a click opens its card). Plain text keeps the text cursor.
+    if (textareaRef.current) textareaRef.current.style.cursor = id ? 'pointer' : ''
     if (!id) return scheduleClose()
     window.clearTimeout(closeTimer.current)
     if (latest.current?.id === id) return
@@ -395,9 +395,6 @@ export function Composer(props: Props) {
     </div>
   )
 }
-
-/** Ids of things that ask the user something: vague words and missing-field tokens. */
-const isAsk = (id: string | null) => !!id && (id.startsWith('clarify:') || id.startsWith('field:') || id === 'budget')
 
 /**
  * Split the text into plain parts and decorated parts.

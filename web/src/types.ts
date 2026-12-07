@@ -223,6 +223,19 @@ export interface Recommendation {
    * user's text, and its raw cosine similarity. null or absent (offline mock) when not available.
    */
   evidence?: { sentence: string; cosine: number } | null
+  /**
+   * How the score is built (contract v4.10): the points each signal adds, = coverage score x the
+   * signal's share of the asked weights. null = not asked. They add up to the score before penalties.
+   */
+  contributions?: ScoreBreakdown
+  /** Penalties applied after that: score = sum of contributions x every factor. */
+  adjustments?: Adjustment[]
+}
+
+export interface Adjustment {
+  /** budget: a bit over a soft budget. gender: made for the other gender. avoid: contains an avoided scent. */
+  reason: 'budget' | 'gender' | 'avoid'
+  factor: number
 }
 
 export interface RecommendResponse {
@@ -236,6 +249,8 @@ export interface RecommendResponse {
   /** Only when fewer than 3 perfumes pass the filters: limits to loosen, each checked by the engine
    *  to bring back more perfumes. Empty otherwise (contract v4.8). */
   relaxations: Relaxation[]
+  /** The engine's weights per signal (contract v4.10). Absent from older answers. */
+  weights?: Record<keyof ScoreBreakdown, number>
 }
 
 /** One way to get more results. Same field and value format as a Refine change (lib/textFields.ts),

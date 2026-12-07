@@ -95,3 +95,90 @@ four seasons). So an occasion is scored with the votes that fit it:
 This is a rule we chose, not something learned. It reads the occasion from the text by fixed words
 ("work" → office, "date" or "party" → evening, "cozy" → cozy winter) or from the questionnaire, and counts 0.10 in the score. The rule is written at
 the scoring line in `score_all()` in `engine/perfume_engine.py`.
+
+## 7. Why these weights
+
+The score is the brief's formula, `sum(Wi * Si) / sum(Wi)`, taken over the signals the request asks for.
+The weights are in `WEIGHTS` at the top of `engine/perfume_engine.py`:
+
+| Signal | Weight | Where its score comes from |
+|---|---|---|
+| description | 0.40 | best matching sentence of the description (version B), rescaled to 0..1 |
+| family (accords, notes, families) | 0.25 | strength of the asked accords and notes in the perfume |
+| season | 0.10 | share of Fragrantica votes for the asked season |
+| occasion | 0.10 | day or night votes (section 6) |
+| strength | 0.10 | 1 if the level is the asked one, 0.5 if one level away |
+| mood | 0.05 | strength of the accords typical of the feeling |
+
+**How they were chosen.** By design, not by fitting. The description carries the meaning of the sentence, so
+it gets the largest weight. The scent signals are the next most direct match. Season, occasion and strength
+are secondary, because they come from votes and rules that describe the use of a perfume rather than its
+scent. Mood is lowest because it is the least direct link (a feeling mapped to four typical accords).
+
+**What we tested.** `engine/eval/weights_probe.py` runs the engine on the 10 evaluation sentences with other
+weights, takes the top 3 and averages their grades from `labels.csv` (0 to 2). Results on the committed engine:
+
+| Test | Mean grade of the top 3 |
+|---|---|
+| Weights as committed (description 0.40) | 1.43 |
+| Description share 0.2, 0.3, 0.5 | 1.52, 1.43, 1.39 |
+| Description share 0.6, 0.8 | 1.24, 1.03 |
+| Scent signals (family) switched off | 1.05 |
+| Season, occasion, strength or mood switched off | 1.41 to 1.43 |
+
+**What this shows**
+- Between 0.2 and 0.5 the description share makes no difference we can measure. The gaps (1.39 to 1.52) are
+  smaller than what 10 sentences and one grader can separate, so we **kept 0.40** as a mid-range value.
+- Above 0.6 the result gets worse, and the scent signals clearly matter: with the family signal off the mean
+  falls from 1.43 to 1.05. The description alone is not enough, which supports combining signals.
+- Season, occasion, strength and mood **could not be tuned**. Only 2 of the 10 sentences ask for a season or an
+  occasion, and none asks for a strength or a feeling. Switching them off changes the mean by 0.02 at most.
+  Their weights are design choices, not results.
+
+**Limits of this test**
+- 10 sentences, graded once by one person.
+- Perfumes nobody graded are **left out** of the mean, not counted as bad. With other weights, the engine
+  shows more of them (13 in the top 3s with the committed weights, 16 at a description share of 0.2), so the
+  comparison is less reliable at the edges. We chose not to grade more (see section 8).
+- A weight is a **relative weight on rescaled scores**, not an importance. The description score is rescaled so
+  the best perfume gets 1.00 and its values vary little between perfumes (standard deviation about 0.16 on one
+  sentence), while the family score varies more (about 0.23). A weight of 0.40 on description therefore does not
+  mean the description decides 40 % of the ranking.
+- A weight only matters when signals appear together. A request with a description only is ranked by the
+  description alone.
+
+## 8. Evaluation is the hardest part of this project
+
+We say this plainly because it shaped what we could and could not claim.
+
+- **There is no ground truth.** "Which perfume fits a cosy winter evening?" has no measurable answer. We rely on
+  human grades (0, 1, 2), which are subjective.
+- **Grading is expensive.** We graded 116 perfumes by pooling (the top 5 of each version, shuffled, graded
+  without knowing which version found them). Each change to the engine surfaces perfumes nobody graded. 13 are
+  still waiting in `engine/eval/to_grade.csv`, so **we do not claim that the full engine beats version B**.
+  On the graded perfumes only, the engine scored higher on 7 sentences, lower on 1 and equal on 1.
+- **The test set is small and was used to decide.** 10 sentences, written with Gemini, graded by one person. The
+  same sentences were used to choose version B and to look at the weights, so the scores are optimistic. The
+  mean of 0.93 for version B is a grade on a 0 to 2 scale, not an accuracy.
+- **The test set does not cover the whole engine.** It exercises the description and the scent signals. Season,
+  occasion, strength and mood are almost absent, so they have no measured result beyond the season test below.
+- **Some questions can't be judged from the grading source.** We graded from Fragrantica, which has no prices,
+  so the budget sentence (`eval_09`) says nothing about the budget feature.
+- **One sentence scores 0 for every version** (`eval_10`, a coffee-and-baked-goods scent), probably because the
+  catalogue has few such perfumes. It is a limit of the data, not only of the method.
+- **Small test sets move.** The season guess on the 12 seasonal phrases was reported as 8 of 12, then 6 of 12,
+  then 3 of 12, with 0 seasons invented each time. The setup changed between the measures (threshold 0.18 then
+  0.25, a fifth season word) and we did not record every reason. The README carried the old figure for a while.
+  We now quote 3 of 12. The threshold (0.25) was chosen on these phrases, so it is not validated.
+
+**What we did instead**
+- Rules that can be checked without human grades are covered by automatic tests (`engine/tests`): budget,
+  negation, the contract with the app.
+- We report every figure with its size and its limits, and we keep the dead ends (the season prototypes that
+  scored 3 of 12) in the story.
+
+**What we would do with more time**
+- 30 or more sentences from several people, with a part kept aside and never used to choose anything.
+- Two or more graders per sentence, and a measure of how often they agree.
+- Sentences that ask for a season, an occasion, a strength or a feeling, so each signal can be switched on and off.
+- Grade the 13 waiting perfumes, then compare the full engine with version B fairly.

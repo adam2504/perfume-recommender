@@ -9,6 +9,7 @@ import { NICE_BEFORE } from '@/lib/importance'
 import { findIntensity, INTENSITY, intensityPhrase, levelFit, likertToLevel, LONGEVITY, type Range } from '@/lib/levels'
 import { BUDGET_OPTIONS, FAMILY_INFO, OCCASION_INFO, SEASONS } from '@/lib/vocab'
 import type {
+  Adjustment,
   Answers,
   Blank,
   BlankOption,
@@ -506,16 +507,23 @@ export async function mockRecommend(req: RecommendRequest): Promise<RecommendRes
     // Weighted mean over the categories the user asked about (null = not asked, left out),
     // with the real engine's weights (engine/perfume_engine.py, WEIGHTS).
     const asked = (Object.keys(WEIGHTS) as (keyof typeof WEIGHTS)[]).filter((k) => breakdown[k] != null)
-    let score = asked.reduce((s, k) => s + WEIGHTS[k] * (breakdown[k] ?? 0), 0) / asked.reduce((s, k) => s + WEIGHTS[k], 0)
-    if (p.gender && p.gender !== 'unisex' && x.gender !== 'unisex' && x.gender !== p.gender) score *= 0.7
-    if (softAvoid && rejected(x)) score *= 0.5
+    const total = asked.reduce((s, k) => s + WEIGHTS[k], 0)
+    // Points of each signal (contract v4.10): share of the asked weights x coverage score.
+    const points = (k: keyof typeof WEIGHTS) => breakdown[k] == null ? null : Math.round((WEIGHTS[k] / total) * (breakdown[k] ?? 0) * 1000) / 1000
+    const contributions = { description: points('description'), family: points('family'), emotion: points('emotion'),
+      occasion: points('occasion'), season: points('season'), intensity: points('intensity') }
+    let score = asked.reduce((s, k) => s + WEIGHTS[k] * (breakdown[k] ?? 0), 0) / total
+    const adjustments: Adjustment[] = []
     const mu = fit(x)
-    score *= budgetFactor(mu) // a bit over a soft budget: kept, but penalised
+    if (mu < 1) adjustments.push({ reason: 'budget', factor: Math.round(budgetFactor(mu) * 100) / 100 }) // a bit over a soft budget
+    if (p.gender && p.gender !== 'unisex' && x.gender !== 'unisex' && x.gender !== p.gender) adjustments.push({ reason: 'gender', factor: 0.7 })
+    if (softAvoid && rejected(x)) adjustments.push({ reason: 'avoid', factor: 0.5 })
+    for (const adj of adjustments) score *= adj.factor
 
     const matched = [...[...p.accords].filter((acc) => x.accords.includes(acc)), ...[...p.notes].filter((n) => x.notes.includes(n))]
     const rec: Recommendation = {
       id: x.id, name: x.name, brand: x.brand, family: x.family, price: x.price, priceTier: x.tier, budgetFit: mu,
-      score: Math.round(score * 100) / 100, breakdown, matched: matched.slice(0, 5),
+      score: Math.round(score * 100) / 100, breakdown, contributions, adjustments, matched: matched.slice(0, 5),
       explanation: explain(x, matched, p.seasons, p.occasion, p.avoid) +
         (mu < 1 ? ` A bit over your budget (${x.price != null ? `$${Math.round(x.price)}` : `${x.tier} range`} vs around $${p.budget}), kept because it matches well.` : ''),
     }
@@ -532,7 +540,7 @@ export async function mockRecommend(req: RecommendRequest): Promise<RecommendRes
   if (!p.seasons.length) blanks.push({ id: 'field:seasons', span: null, word: null, ...FIELD_BLANKS.seasons })
 
   return { profileSummary: `Searched for: ${buildReading(req.chips.kept, a)}.`, results: scored, blanks,
-    catalogueSize: cat.perfumes.length, relaxations: [] } // the offline demo does not suggest relaxations
+    catalogueSize: cat.perfumes.length, relaxations: [], weights: WEIGHTS } // the offline demo does not suggest relaxations
 }
 
 /** Family -> adjective for the explanation sentence ("a floral scent"). */
