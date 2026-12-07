@@ -147,4 +147,4 @@ Done by 7 Dec: R1 to R8, R10 to R12 (all the P0 items that are code or writing),
 - R1 to R3, R5, R8, R10 to R12: free-text answers used, evidence sentence on each card, GloVe against SBERT (notebook 05), `docs/method.md`, notebooks documented, engine commented, contract v4.9 (`aa52f98`)
 - R4 and R6: weights justified with ML Scientist's test, score built signal by signal on the cards, pointer on underlined words, contract v4.10 (`7dba750`)
 - Bottle pictures on the cards and the guessed season in "What I assumed", contract v4.11 (`35c4891`)
-- No top 3 when nothing is understood, unique ids for repeated readings, length limits, demo script, cold start measured, contract v4.12 (not committed yet)
+- No top 3 when nothing is understood, unique ids for repeated readings, length limits, demo script, cold start measured, contract v4.12 (`477b70a`)
