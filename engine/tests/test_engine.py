@@ -6,7 +6,7 @@ import pytest
 from engine import perfume_engine as pe
 
 CHIP_KEYS = {"id", "type", "label", "value", "score", "source", "span", "word"}
-REC_KEYS = {"id", "name", "brand", "family", "price", "priceTier", "budgetFit", "score", "breakdown", "matched", "explanation", "evidence", "contributions", "adjustments"}
+REC_KEYS = {"id", "name", "brand", "family", "price", "priceTier", "budgetFit", "score", "breakdown", "matched", "explanation", "evidence", "contributions", "adjustments", "image"}
 BREAKDOWN = {"description", "family", "emotion", "occasion", "season", "intensity"}
 
 
@@ -62,6 +62,7 @@ def test_recommend_shape_and_order():
         assert REC_KEYS <= set(x) and set(x["breakdown"]) == BREAKDOWN
         assert all(v is None or 0 <= v <= 1 for v in x["breakdown"].values()) and 0 <= x["score"] <= 1
         assert re.fullmatch(r"\d+", x["id"])
+        assert x["image"].startswith("https://fimgs.net/")
     # Asked: description, family (citrus), season (summer). Not asked: emotion, occasion, intensity.
     b = r["results"][0]["breakdown"]
     assert b["season"] is not None and b["family"] is not None

@@ -1,7 +1,8 @@
 // "What I assumed" (Design screen 11, option A): one row right under "Your top 3", above the cards.
 // It answers the question a user who typed and pressed Enter never got to ask: what did the engine
 // take from my sentence? Each token opens the same card as the word in the text box, and a choice
-// re-ranks the top 3 in place. Words the user typed carry no tag, only what the engine decided does,
+// re-ranks the top 3 in place. Words the user typed carry no tag, only what the engine decided does
+// (including a season guessed from the whole sentence, which has no word),
 // so the row stays short. Dashed "+ occasion" tokens add a missing detail.
 
 import { Plus } from 'lucide-react'
@@ -38,6 +39,13 @@ export function AssumedRow({ text, chips, blanks, removed, disabled, ...actions 
     if (seen.has(c.id)) continue
     seen.add(c.id)
     tokens.push({ kind: 'chip', id: c.id, chip: c, at: c.span![0] })
+  }
+  // Readings with no word in the text: the season the engine guessed from the whole sentence
+  // ("when it's hot during july" -> summer). They go after the words, before the missing details.
+  for (const c of chips) {
+    if (c.span || c.type === 'budget' || seen.has(c.id)) continue
+    seen.add(c.id)
+    tokens.push({ kind: 'chip', id: c.id, chip: c, at: text.length })
   }
   for (const b of blanks) {
     if (seen.has(b.id)) continue

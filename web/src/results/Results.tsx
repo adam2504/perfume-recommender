@@ -54,6 +54,21 @@ function Price({ r }: { r: Recommendation }) {
   )
 }
 
+/**
+ * The perfume's bottle (contract v4.11), from Fragrantica's image server. The pictures have a white
+ * background, so they sit on a white tile. A link that fails hides the tile instead of a broken icon.
+ */
+function Bottle({ r, className }: { r: Recommendation; className: string }) {
+  const [failed, setFailed] = useState(false)
+  if (!r.image || failed) return null
+  return (
+    <div className={cn('shrink-0 overflow-hidden rounded-lg bg-white ring-1 ring-border', className)}>
+      <img src={r.image} alt={`${r.name} bottle`} loading="lazy" referrerPolicy="no-referrer"
+        className="size-full object-contain" onError={() => setFailed(true)} />
+    </div>
+  )
+}
+
 // Reveal choreography (Design, screen 5): title, then #1 alone, then #2 and #3 ~120 ms later,
 // then the Sharpen panel, the radar and "How we read this".
 const EASE = [0.22, 1, 0.36, 1] as const
@@ -253,17 +268,22 @@ function HeroCard({ r, weights, delay }: { r: Recommendation; weights: Weights; 
     <>
       <Card className="h-full border-brand/40 shadow-lg ring-1 ring-brand/20">
         <CardHeader>
-          <Badge className="mb-1 bg-brand text-[10px] tracking-wider text-brand-foreground uppercase">Best match</Badge>
-          <CardTitle className="text-2xl">{r.name}</CardTitle>
-          <CardDescription>
-            {r.brand}
-            {' · '}
-            <Price r={r} />
-            {/* Fuzzy budget: kept although a bit over a soft budget ("around $X"). */}
-            {r.budgetFit < 1 && (
-              <Badge variant="outline" className="ml-1.5 align-middle text-warning-foreground">a bit over budget</Badge>
-            )}
-          </CardDescription>
+          <div className="flex items-start gap-4">
+            <Bottle r={r} className="h-28 w-21" />
+            <div className="flex flex-col gap-1.5">
+              <Badge className="mb-1 bg-brand text-[10px] tracking-wider text-brand-foreground uppercase">Best match</Badge>
+              <CardTitle className="text-2xl">{r.name}</CardTitle>
+              <CardDescription>
+                {r.brand}
+                {' · '}
+                <Price r={r} />
+                {/* Fuzzy budget: kept although a bit over a soft budget ("around $X"). */}
+                {r.budgetFit < 1 && (
+                  <Badge variant="outline" className="ml-1.5 align-middle text-warning-foreground">a bit over budget</Badge>
+                )}
+              </CardDescription>
+            </div>
+          </div>
           <CardAction className="text-5xl font-semibold text-brand tabular-nums">
             <CountUp value={pct(r.score)} delay={delay + 0.1} />%
           </CardAction>
@@ -307,17 +327,22 @@ function SmallCard({ r, rank, delay }: { r: Recommendation; rank: number; delay:
   return (
     <Card size="sm" className="h-full">
       <CardHeader>
-        <span className="text-xs text-muted-foreground">#{rank}</span>
-        <CardTitle>{r.name}</CardTitle>
-        <CardDescription>
-          {r.brand}
-          {' · '}
-          <Price r={r} />
-          {/* Fuzzy budget: kept although a bit over a soft budget ("around $X"). */}
-          {r.budgetFit < 1 && (
-            <Badge variant="outline" className="ml-1.5 align-middle text-warning-foreground">a bit over budget</Badge>
-          )}
-        </CardDescription>
+        <div className="flex items-start gap-3">
+          <Bottle r={r} className="h-16 w-12" />
+          <div className="flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">#{rank}</span>
+            <CardTitle>{r.name}</CardTitle>
+            <CardDescription>
+              {r.brand}
+              {' · '}
+              <Price r={r} />
+              {/* Fuzzy budget: kept although a bit over a soft budget ("around $X"). */}
+              {r.budgetFit < 1 && (
+                <Badge variant="outline" className="ml-1.5 align-middle text-warning-foreground">a bit over budget</Badge>
+              )}
+            </CardDescription>
+          </div>
+        </div>
         <CardAction className="text-2xl font-semibold tabular-nums">
           <CountUp value={pct(r.score)} delay={delay + 0.1} />%
         </CardAction>

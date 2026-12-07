@@ -19,6 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "data" / "perfumes.csv"
+PROCESSED = ROOT / "data" / "processed" / "perfumes.csv"   # only for the bottle image (image_url)
 OUT = ROOT / "web" / "src" / "data" / "catalogue.json"
 HIST = ROOT / "web" / "src" / "data" / "price_histogram.json"
 LEVELS = ROOT / "web" / "src" / "data" / "levels.json"
@@ -79,6 +80,9 @@ def short_description(text: str, limit: int = 280) -> str:
 
 def main() -> None:
     rows = list(csv.DictReader(SRC.open(encoding="utf-8")))
+    # Bottle image: Fragrantica's picture, shown from its server (not copied into the repo).
+    # Matched by name, which is unique in both files.
+    image_of = {r["name"].lower(): r["image_url"] for r in csv.DictReader(PROCESSED.open(encoding="utf-8"))}
     perfumes = []
     accord_count: Counter[str] = Counter()
     note_count: Counter[str] = Counter()
@@ -106,6 +110,7 @@ def main() -> None:
             "longevityScore": longevity_estimate(r["name"], accords),
             "price": round(float(price), 2) if price else None,  # US$ for 100 ml, None = unknown
             "tier": r["price_tier"],
+            "image": image_of.get(r["name"].lower()),
         })
 
     vocab = {

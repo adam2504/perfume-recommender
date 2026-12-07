@@ -853,6 +853,7 @@ def recommend(answers: dict, chips: dict | None = None, n: int = 3) -> dict:
             "id": x["id"], "name": x["name"], "brand": x["brand"], "family": x["main_family"],
             "price": None if pd.isna(x["price_per_100ml_usd"]) else round(float(x["price_per_100ml_usd"]), 2),
             "priceTier": x["price_tier"], "budgetFit": round(float(row["budget_fit"]), 2),
+            "image": x["image_url"] if isinstance(x["image_url"], str) else None,   # Fragrantica's bottle picture
             "score": round(float(row["score"]), 2), "breakdown": breakdown, "matched": matched[:5],
             "explanation": explain(i, p, matched, signals),
             # Semantic evidence (brief requirement 6): the description sentence closest to the user's

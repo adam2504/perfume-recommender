@@ -284,3 +284,9 @@ with its best guess (see `docs/feedforward-study.md`).
 - The response has `weights`: the engine's weights (`WEIGHTS`), so the app can say which share each
   signal has.
 - The offline mock computes the same three fields with the same formula.
+
+### v4.11: a picture of each perfume
+- Each result has `image`: the URL of the perfume's bottle picture on Fragrantica's image server
+  (`fimgs.net`, the `image_url` column of the dataset), or `null`. The app shows it from there, the
+  pictures are not copied into the repo. All 255 links answered on 7 Dec 2026.
+- The offline mock sends the same URL (`image` in `web/src/data/catalogue.json`).

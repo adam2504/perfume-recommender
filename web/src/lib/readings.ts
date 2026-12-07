@@ -63,6 +63,8 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
  * embeddings ("Warm means warm spicy"), or the user's own choice made in a card.
  */
 export function rowLabel(chip: Chip): { text: string; tag: 'guess' | 'yours' | null } {
+  // No word in the text: the engine read it from the whole sentence (a guessed season). Always a guess.
+  if (!chip.span) return { text: cap(String(chip.value)), tag: 'guess' }
   const word = chip.word ?? String(chip.value)
   const d = chip.decision
   if (d && d.state !== 'said') {

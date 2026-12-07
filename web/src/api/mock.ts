@@ -38,6 +38,7 @@ interface Perfume {
   time: string[]
   occasion: string[]
   intensity: string
+  image: string | null // bottle picture, Fragrantica's server
   longevity: string // ESTIMATE (no longevity column in the dataset), see scripts/build_catalogue.py
   price: number | null // US$ / 100 ml
   tier: string
@@ -522,7 +523,7 @@ export async function mockRecommend(req: RecommendRequest): Promise<RecommendRes
 
     const matched = [...[...p.accords].filter((acc) => x.accords.includes(acc)), ...[...p.notes].filter((n) => x.notes.includes(n))]
     const rec: Recommendation = {
-      id: x.id, name: x.name, brand: x.brand, family: x.family, price: x.price, priceTier: x.tier, budgetFit: mu,
+      id: x.id, name: x.name, brand: x.brand, family: x.family, price: x.price, priceTier: x.tier, budgetFit: mu, image: x.image,
       score: Math.round(score * 100) / 100, breakdown, contributions, adjustments, matched: matched.slice(0, 5),
       explanation: explain(x, matched, p.seasons, p.occasion, p.avoid) +
         (mu < 1 ? ` A bit over your budget (${x.price != null ? `$${Math.round(x.price)}` : `${x.tier} range`} vs around $${p.budget}), kept because it matches well.` : ''),

@@ -98,7 +98,7 @@ Or the API with Docker: `docker build -t perfume-api . && docker run -p 8000:800
 - **Valentine Mellone** ([@valentinemellone04](https://github.com/valentinemellone04)): the reference dataset, the US price survey and the first questionnaire
 - **Marwan** ([@Marwan-bkr](https://github.com/Marwan-bkr))
 
-**Data:** perfume descriptions, accords and notes from the Hugging Face dataset [MrBob23/perfume-description](https://huggingface.co/datasets/MrBob23/perfume-description), scraped from Fragrantica, licence CC-BY-4.0. Prices collected by Valentine. Details in [`data/README.md`](data/README.md).
+**Data:** perfume descriptions, accords and notes from the Hugging Face dataset [MrBob23/perfume-description](https://huggingface.co/datasets/MrBob23/perfume-description), scraped from Fragrantica, licence CC-BY-4.0. Prices collected by Valentine. Bottle pictures are Fragrantica's, shown from Fragrantica's image server and not stored in this repo. Details in [`data/README.md`](data/README.md).
 
 **Interface ideas:** showing what the AI understood while you type comes from Bruce Liu's "Beyond Taking Turns" interaction demos (see `docs/feedforward-study.md`).
 

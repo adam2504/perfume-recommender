@@ -211,6 +211,8 @@ export interface Recommendation {
    * Between 0 and 1 = a bit over a soft budget ("around $150"): kept, but penalised.
    */
   budgetFit: number
+  /** Bottle picture on Fragrantica's image server (contract v4.11). null when unknown. */
+  image?: string | null
   /** Final weighted score in [0, 1]. */
   score: number
   breakdown: ScoreBreakdown

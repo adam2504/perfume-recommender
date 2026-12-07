@@ -1,6 +1,6 @@
 # Roadmap: what's left, in order
 
-The single list of what remains, so nothing gets lost. Built on 6 Dec 2026 from three audits (engine and API, interface, ML and evaluation) and the brief (*Projet : Analyse sémantique et systèmes intelligents de recommandation contextuelle*, theme 6).
+The single list of what remains, so nothing gets lost. **Last updated 7 Dec 2026, evening.** Built on 6 Dec 2026 from three audits (engine and API, interface, ML and evaluation) and the brief (*Projet : Analyse sémantique et systèmes intelligents de recommandation contextuelle*, theme 6).
 
 **How to use it**
 - Tick an item when it's done **and checked**, and add the commit next to it.
@@ -42,13 +42,13 @@ The single list of what remains, so nothing gets lost. Built on 6 Dec 2026 from 
 | R4 | [x] **Justify the scoring formula and the weights:** the brief's weighted mean over the asked signals, weights chosen by design and tested by ML Scientist on the 10 graded sentences. Description share 0.2 to 0.5: no measurable difference, 0.40 kept. Scent signals off: 1.43 → 1.05. Season, occasion, strength and mood could not be tuned (the sentences barely ask for them) | brief req 4, `eng` `ml` | `docs/method.md` sections 7 and 8, `engine/eval/weights_probe.py` to rerun the test | 1 to 2 h |
 | R5 | [x] **Show the semantic evidence** on each card ✓: the closest sentence of the perfume's description, quoted with its cosine | brief req 6 ("montrer comment les résultats sont obtenus"), `ui` | the API returns `evidence` (contract v4.9), the card quotes it | 1.5 h |
 | R6 | [x] **Show each signal's contribution** ✓: the API returns `contributions` (coverage × share of the asked weights), `adjustments` (budget, gender, avoid penalties) and `weights` (contract v4.10). The #1 card shows "How the score is built": a stacked bar, then coverage × share = points per category, the penalties and the score. #2 and #3 get a "Points" bar. The radar is kept to compare the three | brief req 5 ("principaux critères") and 6, `ui` | the API returns the weights, the card shows the contribution bar | 1.5 h |
-| R7 | [ ] **Make the questionnaire visible.** Renamed "Questionnaire" (was "Refine") ✓. Left: open it during the demo | brief req 1, `ui` | shown in the demo | 5 min |
+| R7 | [ ] **Make the questionnaire visible.** Renamed "Questionnaire" (was "Refine") ✓. Nothing left to build. Left: open it during the demo, and show that its free-text answers (feeling, things to avoid, a perfume you love) now change the results (R1) | brief req 1, `ui` | shown in the demo | 5 min |
 | R8 | [x] **Use the brief's words:** "Coverage score per category" above the bars and on the radar ✓. Left: the slides | brief, expected results | wording updated | 15 min |
 | R9 | [ ] **Slides:** semantic analysis first, then scoring, demo, difficulties and how we solved them | brief, deliverables and presentation | slides ready, each member has a part | 3 h |
 | R10 | [x] **Documentation in the notebooks:** markdown added to notebooks 01 and 03 (they had none), version B explained in 02, an outdated sentence fixed in 04 and the notebook rerun, new notebook 05 documented | brief, deliverables ("documentation intégrée aux notebooks") | read through, missing markdown added | 1 h |
 | R11 | [x] **Comment the engine's steps:** a docstring or comment for each step (read, match, score, filter, explain) and each helper, a glossary at the top | brief, deliverables ("code commenté"), `ml` | a reader follows the pipeline from the comments alone | 1 h |
 | R12 | [x] **Explain how occasion is scored:** office and every day → day votes, evening → night votes, cozy winter → winter and night. Comment at the scoring line and `docs/method.md` section 6 | brief req 2, `ml` | one paragraph and a comment at the scoring line | 30 min |
-| R13 | [ ] **"Stored" profile:** the brief asks for the user's profile to be stored. Today the current answers survive a refresh (browser storage) and can be exported as JSON, nothing more. **Proposed:** keep the last 5 profiles in the browser (what was typed, the questionnaire, what the engine understood, the top 3) with a "Recent" menu to reopen one, and import as the pair of export. No server: nothing personal leaves the browser and it survives Render's redeploys. A server store (Firestore, behind an anonymous id) is the production path, written in the report but not built | brief req 1, `ml` | decided together, then about 1.5 h | 1.5 h |
+| R13 | [ ] **"Stored" profile:** the brief asks for the user's profile to be stored. Today the current answers survive a refresh (browser storage) and can be exported as JSON, nothing more. **Proposed (6 Dec), waiting for Adam's choice:** keep the last 5 profiles in the browser (what was typed, the questionnaire, what the engine understood, the top 3) with a "Recent" menu to reopen one, and import as the pair of export. No server: nothing personal leaves the browser and it survives Render's redeploys. A server store (Firestore, behind an anonymous id) is the production path, written in the report but not built | brief req 1, `ml` | decided together, then about 1.5 h | 1.5 h |
 
 Not required: clustering (optional in the brief, a "could" for later), the generative-AI bonuses (an LLM, a chatbot, RAG, an agent). Worth saying in the slides: the questions on vague words ("What kind of fresh?") are close to bonus B, without an LLM.
 
@@ -63,7 +63,7 @@ Not required: clustering (optional in the brief, a "could" for later), the gener
 | B3 | [ ] **Missing prices** (D3: kept, estimated). Cards done. Left: the strict-budget filter uses the estimate, so say it where the budget is shown ("estimated prices count") | `ml` `ui` | the budget line mentions estimates when a result has one | 20 min |
 | B4 | [x] **French input** (D4: English only): note on the empty screen and in the "couldn't read" line, README says it. ⚠ The brief's own example (p. 15) is in French, the most likely thing a grader types: the demo starts in English on purpose and says why | `ml` | done, checked on the local app | n/a |
 | B5 | [ ] **Keep the user's words** in the profile line and the cards: "not too sweet" currently becomes "no sweet" and "No strong sweet." | `ui`, brief req 6 (profile summary) | the user's phrasing is kept | 30 min |
-| B6 | [ ] **Grade the 13 ungraded perfumes** in `engine/eval/to_grade.csv`. Until then, don't quote any "engine better than version B" number | `ml` | file filled, notebook 04 rerun | 10 min |
+| B6 | [ ] ~~**Grade the 13 ungraded perfumes**~~ **Dropped (7 Dec):** the team chose not to grade more. So no "engine better than version B" number is quoted anywhere. Kept as open work in Q10 | `ml` | n/a | n/a |
 | B7 | [ ] **Cold start:** measure a real wake-up of the Render server after it sleeps, then plan the demo (open early, or D6) | `eng` | time measured and written in `docs/deployment.md` | 20 min |
 | B8 | [ ] **Text length limit on the public API** (today anyone can send a huge text) | `eng` | `max_length` on the request fields, test for a 422 | 10 min |
 | B9 | [ ] **Duplicate reading ids** when a word repeats ("for spring, for spring"), against contract v4.6. The app copes, the engine should number repeats | `eng` ✓ | ids unique, test | 20 min |
@@ -82,7 +82,7 @@ Not required: clustering (optional in the brief, a "could" for later), the gener
 | Q5 | [ ] **Offline demo engine drift:** `web/src/api/mock.ts` re-implements the logic and is drifting. Keep it labelled "simplified", or reduce it | `eng` | as needed |
 | Q6 | [ ] **`engine/eval/README.md`** is out of date | `eng` | 15 min |
 | Q7 | [ ] **Logs and privacy:** say in the README that sentences are logged on the server. The log file is lost on each Render redeploy | `eng` | 10 min |
-| Q8 | [ ] **Write the known limits** in the report: season threshold chosen after seeing results (5 of 32 neutral sentences still get a season), 10 sentences and one grader, "smoked" read as tobacco, "orangey" as fruity, `eval_10` at 0, "rainy day in a library" | `ml` | 30 min |
+| Q8 | [ ] **Write the known limits** in the report. Mostly written in `docs/method.md` (section 5 for the models, section 8 for the evaluation): small test sets graded by one person, thresholds chosen on the phrases they are measured on, season 3 of 12. Left: copy into the report, with "smoked" read as tobacco, "orangey" as fruity, "rainy day in a library" | `ml` | 15 min |
 | Q9 | [ ] **Check the top result's family** against the request ("a fresh citrus scent for summer" gives a Fruity perfume first) and that its explanation reads well | `ml` | 20 min |
 | Q10 | [ ] **Evaluation, the open work** (`docs/method.md` section 8): 30 or more test sentences from several people with a part never used to decide, two graders per sentence and how often they agree, sentences that ask for a season, an occasion, a strength or a feeling (so each signal can be switched on and off), and the 13 perfumes waiting in `engine/eval/to_grade.csv`. Not planned for now: the team chose not to grade more | `ml` | 3 h or more |
 
@@ -96,12 +96,15 @@ Not required: clustering (optional in the brief, a "could" for later), the gener
 | U2 | [x] Leftover wording from the dropped "Leaving Blanks" idea: "Open blanks stay editable" and the "Fill a blank" panel are gone | `ui` |
 | U3 | [ ] The three cards end with the same sentence ("Loved in summer. No strong sweet."). Lead with what differs | `ui` |
 | U4 | [ ] Two main buttons on the in-between screen (the arrow and "Show top 3 now") | `ui` |
-| U5 | [ ] Empty area at the bottom of the best-match card | `ui` |
+| U5 | [ ] Empty area at the bottom of the best-match card. Probably gone since R6 added "How the score is built" to that card. To confirm on a real screen | `ui` |
 | U6 | [ ] "Not too sweet" is red, which reads as an error. Use a calmer "avoid" style | `ui` |
 | U7 | [ ] 60+ note chips in the questionnaire, with no search | `ui` |
 | U8 | [ ] ~~Page title is "web"~~ (fixed). The price slider has no accessible name. The last price bar's label says "between $400 and $420" but means "$400 and more" ✓ | `ui` |
 | U9 | [ ] **Pre-demo checks:** 360 px (the start placeholder is clipped behind Refine), touch (hover cards), contrast of grey and amber text, small 10–11 px labels, reduced motion, screenshots for the report | `ui` |
 | U10 | [x] After D2: new name in the app, new README screenshots | `ui` `eng` |
+| U11 | [ ] The ↓ hint in the box counts only the readings on words ("3 readings"), while the list above can show one more, a season guessed from the whole sentence. The arrow keys can't reach that one, since it has no word | `ui` |
+| U12 | [x] Bottle picture on each card, from Fragrantica's image server (contract v4.11). Checked: all 255 links answer, a broken one hides the picture | `ui` |
+| U13 | [x] Pointer cursor on every underlined word (a click opens its card) | `ui` |
 
 ---
 
@@ -119,11 +122,15 @@ Not required: clustering (optional in the brief, a "could" for later), the gener
 
 ## Suggested order
 
-1. **Now:** quick wins B6, B8, R7, R8 (about 1 h together).
-2. **Next:** R1, then R2 with R3, then R4 and R12.
-3. **Then:** R5 and R6 (the API change and the cards), B1 to B3, B5, R11, R13.
-4. **For Tuesday's presentation:** R9, R10, B7, B10, U9, T5, as far as they're ready.
-5. **After Tuesday, for the portfolio:** whatever is left above, then Q1 to Q9 (evaluation comes after the graded items), then U2 to U8. Later ideas: clustering, longevity, a multilingual model.
+Done by 7 Dec: R1 to R6, R8, R10 to R12 (all the P0 items that are code or writing).
+
+1. **Before Tuesday's presentation (8 Dec):**
+   - R9 slides, with R7 and the demo script B10 inside them
+   - B7: open the site a few minutes early (free plan), measure the wake-up if there's time
+   - U9: a quick look on a phone and at 360 px
+   - T5: every member can explain the engine and the score (`docs/method.md`, the "How the score is built" card)
+2. **Quick fixes if there's time:** B8 (text length limit, 10 min), B3 (say estimates count in the budget, 20 min).
+3. **After Tuesday, for the portfolio:** R13 once chosen, B1, B2, B5, B9, then Q1 to Q9, then U3 to U8 and U11. Q10 (a real evaluation) only if the team changes its mind about grading. Later ideas: clustering, longevity, a multilingual model.
 
 ---
 
@@ -135,6 +142,8 @@ Not required: clustering (optional in the brief, a "could" for later), the gener
 - Remote-engine states: wake-up, failure banner, offline demo, unreadable sentence, budget suggestions, contract v4.8 (`3665526`)
 - Fast-typing crash fixed (`e76f7ab`)
 - README for visitors, MIT licence, repo public (`1053bf3`)
-- Decisions D2 to D5 in the app: name, estimated prices, English-only note, longevity removed, new screenshots
-- Readings list, black hint box, R1 to R3, R5, R8, R10 to R12 (`94870ae`, `aa52f98`)
-- Design screens 9, 10 and 11 built: example sentences, "Questionnaire", English-only lines, one-time hint, ↓ keyboard path, "What I assumed" row
+- Decisions D2 to D5 in the app, Design screens 9, 10 and 11: example sentences, "Questionnaire", English-only lines, hint, ↓ keyboard path, "What I assumed" row (`afa77a8`)
+- Readings list as one row per reading linked to its word, black hint box (`94870ae`)
+- R1 to R3, R5, R8, R10 to R12: free-text answers used, evidence sentence on each card, GloVe against SBERT (notebook 05), `docs/method.md`, notebooks documented, engine commented, contract v4.9 (`aa52f98`)
+- R4 and R6: weights justified with ML Scientist's test, score built signal by signal on the cards, pointer on underlined words, contract v4.10 (`7dba750`)
+- Bottle pictures on the cards and the guessed season in "What I assumed", contract v4.11 (not committed yet)
